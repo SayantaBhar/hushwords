@@ -1,3 +1,4 @@
+const fs = require('fs/promises')
 const http = require('http')
 const path = require('path')
 const express = require('express')
@@ -66,6 +67,19 @@ function createServer(settings, { log = console.log, store = null } = {}) {
       'Referrer-Policy': 'same-origin',
     })
     next()
+  })
+  // Chat apps only show the preview picture of a link if its address is complete.
+  app.get('/', async (req, res, next) => {
+    const host = req.header('host') || ''
+    if (!/^[\w.-]+(:\d+)?$/.test(host)) return next()
+    const protocol = req.header('x-forwarded-proto') === 'https' ? 'https' : 'http'
+    try {
+      const page = await fs.readFile(path.join(PUBLIC_DIR, 'index.html'), 'utf8')
+      res.set('Cache-Control', 'public, max-age=0')
+      res.type('html').send(page.replace('content="preview.jpg"', `content="${protocol}://${host}/preview.jpg"`))
+    } catch (e) {
+      next(e)
+    }
   })
   app.use(express.static(PUBLIC_DIR))
 

@@ -1,5 +1,6 @@
 const { test, beforeEach, afterEach } = require('node:test')
 const assert = require('node:assert/strict')
+const http = require('node:http')
 const net = require('node:net')
 const { io } = require('socket.io-client')
 const defaults = require('../settings.js')
@@ -314,6 +315,25 @@ test('http redirects to https when required', async () => {
   assert.equal(response.status, 302)
   assert.match(response.headers.get('location'), /^https:/)
   assert.equal((await fetch(url + '/status', { headers: { 'x-forwarded-proto': 'https' } })).status, 200)
+})
+
+test('links have a preview picture with a complete address', async () => {
+  const picture = async headers => {
+    // fetch doesn't let us choose the host.
+    const page = await new Promise((resolve, reject) => http.get(url, { headers }, async res => {
+      let text = ''
+      for await (const chunk of res) text += chunk
+      resolve(text)
+    }).on('error', reject))
+    return page.match(/og:image" content="([^"]*)"/)[1]
+  }
+  assert.equal(await picture({ host: 'example.com', 'x-forwarded-proto': 'https' }), 'https://example.com/preview.jpg')
+  assert.equal(await picture({}), `${url}/preview.jpg`)
+  assert.equal(await picture({ host: 'x"><script>' }), 'preview.jpg')
+  const { status, headers } = await fetch(`${url}/preview.jpg`)
+  assert.equal(status, 200)
+  assert.equal(headers.get('content-type'), 'image/jpeg')
+  assert.ok(headers.get('content-length') < 300_000, 'chat apps ignore large pictures')
 })
 
 test('unusable settings are reported at startup', () => {
