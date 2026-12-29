@@ -163,6 +163,28 @@ test('losing the connection for a moment keeps your place', async ({ browser }) 
   await expect(spymaster.locator('#board')).toHaveClass(/key/)
 })
 
+test('a page nobody has used for a long time stops reconnecting until asked', async ({ browser }) => {
+  const { spymaster, guesser, errors } = await setUpGame({ browser })
+  await spymaster.evaluate(() => {
+    const now = Date.now
+    Date.now = () => now() + 2 * 60 * 60 * 1000
+    window.webSockets.forEach(webSocket => webSocket.close())
+  })
+  await expect(spymaster.locator('#message-text')).toHaveText('You were away for a while.')
+  await expect(spymaster.locator('#connection')).toBeHidden()
+  await spymaster.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await spymaster.keyboard.press('Escape')
+  await spymaster.waitForTimeout(2000)
+  await expect(guesser.locator('#teams')).toContainText('reconnecting…')
+  await expect(spymaster.locator('#message')).toBeVisible()
+
+  await spymaster.getByRole('button', { name: 'Back to the game' }).click()
+  await expect(guesser.locator('#teams')).not.toContainText('reconnecting…')
+  await expect(spymaster.locator('#message')).toBeHidden()
+  await expect(spymaster.locator('#board')).toHaveClass(/key/)
+  expect(errors).toEqual([])
+})
+
 test('leaving does not make a spymaster forget the key', async ({ browser }) => {
   const { spymaster } = await setUpGame({ browser })
   await spymaster.getByRole('button', { name: 'Leave' }).click()

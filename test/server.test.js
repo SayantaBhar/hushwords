@@ -260,6 +260,30 @@ test('idle players are warned, then removed, unless they do something', async ()
   await until(() => bob.state.players.length === 1)
 })
 
+test('coming back does not count as doing something, unless the page was in use', async () => {
+  await server.close()
+  await start({ timeout: 2 })
+  const ann = await connect()
+  await ann.send_('createRoom', credentials('Ann'))
+  const comeBack = async data => {
+    const previous = clients.at(-1)
+    const socket = await connect()
+    socket.on('afkKicked', () => { socket.kicked = true })
+    previous.close()
+    await socket.send_('resume', { token: ann.token, ...data })
+    return socket
+  }
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+  await wait(1200)
+  const used = await comeBack({ idleFor: 0 })
+  await wait(1200)
+  assert.equal(used.kicked, undefined)
+  await comeBack({ idleFor: 60_000 })
+  await wait(600)
+  const unused = await comeBack({ idleFor: 'junk' })
+  await until(() => unused.kicked, 2500)
+})
+
 test('updates stay fast with many words and players', async () => {
   const { Room } = require('../server/room.js')
   const { loadCardPacks } = require('../server/words.js')

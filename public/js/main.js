@@ -42,6 +42,9 @@ async function send(event, data = {}) {
 let session = tabStorage.get(SESSION_KEY)     // { token, nickname, room, password }
 let requested = null                          // what we last asked to join
 let replaced = false                          // another tab took over the session
+let away = false                              // nobody has used this page for a long time
+let idleLimit = Infinity                      // how long that is, in milliseconds
+let lastUsedAt = Date.now()                   // not performance.now(), which may stop while a computer sleeps
 
 function saveSession(next) {
   session = next
@@ -78,7 +81,8 @@ async function enterRoom(event, credentials) {
 }
 
 // Sent whenever the server gives us a seat.
-socket.on('session', ({ token, room }) => {
+socket.on('session', ({ token, room, idleLimit: limit }) => {
+  idleLimit = limit
   const credentials = [requested, session].find(known => known?.room.toLowerCase() === room.toLowerCase())
   saveSession({ ...credentials, room, token })
   requested = null
@@ -87,6 +91,7 @@ socket.on('session', ({ token, room }) => {
 })
 
 socket.on('connect', async () => {
+  if (stopIfAway()) return
   failedAttempts = 0
   showConnectionLost(false)
   const invited = readFragment().room
@@ -99,7 +104,7 @@ socket.on('connect', async () => {
   const connection = socket.id
   let reply
   do {
-    reply = await send('resume', { token: session.token })
+    reply = await send('resume', { token: session.token, idleFor: Date.now() - lastUsedAt })
   } while (reply.noReply && socket.id === connection)
   if (reply.ok || reply.noReply) return
 
@@ -115,12 +120,13 @@ socket.on('connect', async () => {
 
 let failedAttempts = 0
 function connectionLost() {
+  if (stopIfAway()) return
   failedAttempts++
   $('#connection-hint').hidden = failedAttempts < 4
   showConnectionLost(true)
 }
 socket.on('disconnect', () => {
-  if (!replaced) connectionLost()
+  if (!replaced && !away) connectionLost()
 })
 socket.on('connect_error', () => {
   connectionLost()
@@ -129,7 +135,25 @@ socket.on('connect_error', () => {
 
 // Skips the wait until the next automatic attempt.
 function reconnectNow() {
-  if (!replaced && !socket.connected) socket.disconnect().connect()
+  if (!replaced && !stopIfAway() && !socket.connected) socket.disconnect().connect()
+}
+
+// A page that was left open would otherwise keep coming back whenever the
+// computer wakes up for a moment, which also keeps the server from sleeping.
+function stopIfAway() {
+  if (!away && state && Date.now() - lastUsedAt > idleLimit) waitForReturn()
+  return away
+}
+
+async function waitForReturn() {
+  away = true
+  socket.disconnect()
+  showConnectionLost(false)
+  closeDialogs()
+  while (!await showMessage('You were away for a while.', { ok: 'Back to the game' }));
+  away = false
+  lastUsedAt = Date.now()
+  socket.connect()
 }
 $('#reconnect').addEventListener('click', reconnectNow)
 // Phones drop the connection while the screen is off.
@@ -269,6 +293,7 @@ socket.on('afkWarning', async () => {
 let lastActive = -Infinity
 for (const event of ['pointermove', 'pointerdown', 'keydown', 'wheel']) {
   document.addEventListener(event, () => {
+    if (!away) lastUsedAt = Date.now()
     if (!state || !socket.connected || performance.now() - lastActive < ACTIVE_INTERVAL) return
     lastActive = performance.now()
     socket.emit('active')

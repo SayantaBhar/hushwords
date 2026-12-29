@@ -114,7 +114,8 @@ class Room {
     return this.players.find(player => browserId && player.browserId === browserId)
   }
 
-  comeBack(player, nickname = player.nickname) {
+  // lastActiveAt is when they last did something, which may be before they left.
+  comeBack(player, nickname = player.nickname, lastActiveAt = this.now()) {
     const spymaster = this.spymaster(player.team)
     if (player.role === 'spymaster' && spymaster && spymaster !== player) this.retire(player)
     player.nickname = this.uniqueNickname(nickname, player)
@@ -122,7 +123,7 @@ class Room {
     player.disconnectedAt = null
     player.away = false
     player.quit = false
-    player.lastActiveAt = this.now()
+    player.lastActiveAt = lastActiveAt
     player.afkWarned = false
     this.updateTimer()
   }

@@ -128,7 +128,7 @@ function createServer(settings, { log = console.log, store = null } = {}) {
     socket.data.session = session
     // An event rather than part of the reply, so that it isn't lost if the
     // client has stopped waiting for the reply.
-    socket.emit('session', { token: session.player.token, room: session.room.name })
+    socket.emit('session', { token: session.player.token, room: session.room.name, idleLimit: settings.timeout * 1000 })
     socket.emit('customWords', { words: session.room.customWords })
     updateRoom(session)
     return { ok: true }
@@ -372,13 +372,17 @@ function createServer(settings, { log = console.log, store = null } = {}) {
     })
 
     // Pick up where a player left off after a reload or a lost connection,
-    // however long that took, as long as the room exists.
+    // however long that took, as long as the room exists. Browsers also do this
+    // by themselves, so it doesn't count as being active. idleFor is how long ago
+    // the player last did something, in milliseconds.
     on('resume', data => {
       const session = sessions.get(data.token)
       if (!session?.room.players.includes(session.player)) return { ok: false }
       const current = socket.data.session
       if (current) return { ok: current === session }
-      session.room.comeBack(session.player)
+      const { player } = session
+      const lastUsedAt = data.idleFor >= 0 ? Date.now() - data.idleFor : 0
+      session.room.comeBack(player, player.nickname, Math.max(player.lastActiveAt, lastUsedAt))
       logPlayer(session, 'CAME BACK TO')
       return takeSeat(socket, session)
     })
