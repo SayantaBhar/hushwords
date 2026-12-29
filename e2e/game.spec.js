@@ -1,5 +1,9 @@
 const { test, expect } = require('@playwright/test')
+const net = require('node:net')
 const { default: AxeBuilder } = require('@axe-core/playwright')
+const { loadSettings } = require('../server/config.js')
+const { createServer } = require('../server/server.js')
+const { createFakeStore } = require('../test/helpers.js')
 
 const team = page => page.evaluate(() => document.body.dataset.team)
 const join = async (page, nickname, button) => {
@@ -161,6 +165,52 @@ test('losing the connection for a moment keeps your place', async ({ browser }) 
   await expect(spymaster.locator('#connection')).toBeHidden({ timeout: 15_000 })
   await expect(guesser.locator('#teams')).not.toContainText('reconnecting…')
   await expect(spymaster.locator('#board')).toHaveClass(/key/)
+})
+
+// Render keeps the connection to the browser open for a while after it has cut
+// the one to the old server.
+test('an update of the site is noticed even if the connection only goes silent', async ({ page }) => {
+  const store = createFakeStore()
+  const start = async () => {
+    const server = createServer(loadSettings({}), { log() {}, store })
+    await new Promise(resolve => server.httpServer.listen(0, resolve))
+    return server
+  }
+  const old = await start()
+  let target = old
+  let silent = false
+  const idle = new Set()    // connections that are not used by a WebSocket
+  const host = net.createServer(client => {
+    const server = net.connect(target.httpServer.address().port, 'localhost')
+    const isSilent = target === old ? () => silent : () => false
+    idle.add(client)
+    client.on('data', data => {
+      if (/^upgrade: websocket/im.test(data)) idle.delete(client)
+      if (!isSilent()) server.write(data)
+    })
+    server.on('data', data => { if (!isSilent()) client.write(data) })
+    for (const socket of [client, server]) socket.on('error', () => {})
+    client.on('close', () => { idle.delete(client); server.destroy() })
+    server.on('close', () => { if (!isSilent()) client.destroy() })
+  })
+  await new Promise(resolve => host.listen(0, resolve))
+
+  await page.goto(`http://localhost:${host.address().port}/`)
+  await page.getByLabel('Room name').fill('Den')
+  await join(page, 'Ann', 'Create room')
+  const next = await start()
+  await page.waitForTimeout(2500)
+  await expect(page.locator('#connection')).toBeHidden()
+  target = next
+  silent = true
+  idle.forEach(client => client.destroy())
+  const players = async () => (await (await fetch(`http://localhost:${next.httpServer.address().port}/status`)).json()).players
+  await expect.poll(players, { timeout: 5000 }).toBe(1)
+  await expect(page.locator('#connection')).toBeHidden()
+  await expect(page.locator('#teams')).toContainText('Ann (you)')
+  await page.close()
+  host.close()
+  await Promise.all([old.close(), next.close()])
 })
 
 test('a page nobody has used for a long time stops reconnecting until asked', async ({ browser }) => {

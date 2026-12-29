@@ -2,10 +2,12 @@ const crypto = require('crypto')
 
 const PREFIX = 'hushwords:'
 const HOST_KEY = PREFIX + 'host'
+const NEXT_KEY = PREFIX + 'next'
 const ROOM_PREFIX = PREFIX + 'room:'
 const releasedKey = id => `${PREFIX}released:${id}`
 
 const HOST_SECONDS = 10               // how long a server that crashed still counts as the host
+const NEXT_SECONDS = 120              // how long after starting a server may still become the host
 const ROOM_SECONDS = 24 * 60 * 60
 const CONNECT_TIMEOUT = 5000
 const HANDOVER_TIMEOUT = 4000
@@ -28,6 +30,17 @@ function withTimeout(promise, ms) {
 // notices, saves its rooms, and says that it is done.
 function createKeeper(store) {
   const id = crypto.randomUUID()
+
+  // Tells the current host that this server is ready to take over.
+  async function announce() {
+    await withTimeout(store.connect(), CONNECT_TIMEOUT)
+    await store.set(NEXT_KEY, id, NEXT_SECONDS)
+  }
+
+  async function hasSuccessor() {
+    const next = await store.get(NEXT_KEY)
+    return !!next && next !== id
+  }
 
   // Returns the saved rooms, once the previous host has let go of them. With
   // onlyIfFree, returns null if there is another host.
@@ -73,6 +86,8 @@ function createKeeper(store) {
   }
 
   return {
+    announce,
+    hasSuccessor,
     takeOver,
     check,
     release,

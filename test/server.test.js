@@ -503,6 +503,28 @@ test('during a deploy, the new server takes over once a player connects to it', 
   assert.equal(savedRoom(store).customWords[0], 'NEWEST')
 })
 
+test('players are warned when a new server is ready, but not once it has taken over', async () => {
+  const store = createFakeStore()
+  await server.close()
+  await start({}, store)
+  const ann = await connect()
+  let warnings = 0
+  ann.on('updating', () => warnings++)
+  await ann.send_('createRoom', credentials('Ann'))
+  await new Promise(resolve => setTimeout(resolve, 1500))
+  assert.equal(warnings, 0)
+  assert.deepEqual(await ann.send_('check'), { ok: true })
+
+  const old = server
+  await start({}, store)
+  await until(() => warnings > 0)
+  await old.close()
+  const again = await connect()
+  again.on('updating', () => assert.fail('nobody is next'))
+  assert.equal((await again.send_('resume', { token: ann.token })).ok, true)
+  await new Promise(resolve => setTimeout(resolve, 1500))
+})
+
 test('closed rooms are not saved any longer', async () => {
   const store = await startSaving()
   const ann = await playSaved(store)

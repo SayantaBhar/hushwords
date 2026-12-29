@@ -186,6 +186,7 @@ function createServer(settings, { log = console.log, store = null } = {}) {
   let handover = null             // the promise of a startHosting or stopHosting that is going on
   let checking = false
   let savingFailed = false
+  keeper?.announce().catch(() => {})   // the store reports its own problems
 
   // Resolves to whether this server is the host. Stray connections to a server
   // that was replaced must not take the games away from the new one.
@@ -272,6 +273,8 @@ function createServer(settings, { log = console.log, store = null } = {}) {
       if (status === 'reset') rooms.forEach(room => unsaved.add(room))
       await saveRooms()
       savingFailed = false
+      // Players may not notice that they lost their connection, see main.js.
+      if (await keeper.hasSuccessor()) io.emit('updating')
     } catch (e) {
       // The store reports its own problems. Try again next time.
       savingFailed = true
@@ -400,6 +403,8 @@ function createServer(settings, { log = console.log, store = null } = {}) {
       logPlayer(session, 'CAME BACK TO')
       return takeSeat(socket, session)
     })
+
+    on('check', () => ({ ok: true }))
 
     on('leaveRoom', () => {
       if (socket.data.session) leaveRoom(socket.data.session, 'LEFT')

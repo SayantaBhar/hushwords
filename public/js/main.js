@@ -14,6 +14,9 @@ const BROWSER_KEY = 'hushwords.browser'
 const SESSION_KEY = 'hushwords.session'
 const REPLY_TIMEOUT = 10000
 const ACTIVE_INTERVAL = 60000
+const CHECK_TIMEOUT = 2000
+const CHECK_INTERVAL = 1000
+const UPDATE_TIME = 60000
 const SCREEN_ON_TIME = 10 * 60000    // since anything last happened
 const LAST_SECONDS = 10
 
@@ -133,12 +136,35 @@ function connectionLost() {
   showConnectionLost(true)
 }
 socket.on('disconnect', () => {
+  checkUntil = 0
   if (!replaced && !away) connectionLost()
 })
 socket.on('connect_error', () => {
   connectionLost()
   if (!state && !session) showLobby()
 })
+
+// A new server is about to take over. The host cuts the connection to the old
+// one, but Render only tells browsers so after 10 seconds. Find out sooner.
+let checkUntil = 0
+socket.on('updating', () => {
+  const checking = checkUntil > performance.now()
+  checkUntil = performance.now() + UPDATE_TIME
+  if (!checking) checkConnection()
+})
+
+async function checkConnection() {
+  while (checkUntil > performance.now()) {
+    const connection = socket.id
+    try {
+      await socket.timeout(CHECK_TIMEOUT).emitWithAck('check')
+    } catch (e) {
+      if (socket.id === connection) socket.disconnect().connect()
+      return
+    }
+    await new Promise(resolve => setTimeout(resolve, CHECK_INTERVAL))
+  }
+}
 
 // Skips the wait until the next automatic attempt.
 function reconnectNow() {
