@@ -15,7 +15,7 @@ module.exports = {
   // Daily Server Restart time
   // UTC 01:30:00 = 7AM IST
   doDailyRestart: false,
-  herokuApp: "clues-for-two",
+  herokuApp: "hushwords",
   restartHour: 1,
   restartMinute: 30,
   // restart warning time

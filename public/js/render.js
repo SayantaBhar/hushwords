@@ -73,7 +73,7 @@ function renderColors({ teams }) {
 
 function renderPage(state) {
   const yourMove = isMyTurnToClue(state) || (isMyTurnToGuess(state) && !!state.game.clue)
-  document.title = yourMove ? '(*) Your turn – Clues For Two' : 'Clues For Two'
+  document.title = yourMove ? '(*) Your turn – Hushwords' : 'Hushwords'
   setData(document.body, 'team', TEAMS.includes(state.you.team) && state.you.team)
   document.body.classList.toggle('your-move', yourMove)
   $('#room-name').textContent = state.room.name

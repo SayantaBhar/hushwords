@@ -415,7 +415,7 @@ test('the admin sees saved rooms before any player is back', async () => {
 // Saving games
 ////////////////////////////////////////////////////////////////////////////
 
-const savedRoom = store => JSON.parse(store.values.get('clues-for-two:room:den') ?? 'null')
+const savedRoom = store => JSON.parse(store.values.get('hushwords:room:den') ?? 'null')
 
 async function startSaving(store = createFakeStore()) {
   await server.close()
@@ -508,8 +508,8 @@ test('a saved room that is damaged does not affect the others', async t => {
   const store = await startSaving()
   const ann = await playSaved(store)
   await server.close()
-  store.values.set('clues-for-two:room:bad', '{oops')
-  store.values.set('clues-for-two:room:worse', '{"format":1}')
+  store.values.set('hushwords:room:bad', '{oops')
+  store.values.set('hushwords:room:worse', '{"format":1}')
   await start({}, store)
   await assertAnnIsBack(ann.token, boardWords(ann))
 })

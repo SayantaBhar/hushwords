@@ -6,9 +6,9 @@ import {
   buildBoard, clueText, describeTurn, forgetTextWidths, isMyTurnToClue, render, renderTimer, teamName,
 } from './render.js'
 
-const NICKNAME_KEY = 'clues-for-two.nickname'
-const BROWSER_KEY = 'clues-for-two.browser'
-const SESSION_KEY = 'clues-for-two.session'
+const NICKNAME_KEY = 'hushwords.nickname'
+const BROWSER_KEY = 'hushwords.browser'
+const SESSION_KEY = 'hushwords.session'
 const REPLY_TIMEOUT = 10000
 const ACTIVE_INTERVAL = 60000
 
@@ -177,7 +177,7 @@ function showLobby(error = '') {
   state = null
   turnDeadline = null
   unsavedWords = null
-  document.title = 'Clues For Two'
+  document.title = 'Hushwords'
   document.body.dataset.view = 'lobby'
   delete document.body.dataset.team
   document.body.classList.remove('your-move')

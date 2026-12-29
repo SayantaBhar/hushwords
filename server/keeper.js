@@ -1,6 +1,6 @@
 const crypto = require('crypto')
 
-const PREFIX = 'clues-for-two:'
+const PREFIX = 'hushwords:'
 const HOST_KEY = PREFIX + 'host'
 const ROOM_PREFIX = PREFIX + 'room:'
 const releasedKey = id => `${PREFIX}released:${id}`

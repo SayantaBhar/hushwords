@@ -1,7 +1,7 @@
 FROM node:24-slim
 
 ENV NODE_ENV=production
-WORKDIR /home/node/clues-for-two
+WORKDIR /home/node/hushwords
 
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev

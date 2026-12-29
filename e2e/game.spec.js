@@ -194,9 +194,9 @@ test('leaving does not make a spymaster forget the key', async ({ browser }) => 
 
 test('a replaced tab stays out of the game until asked', async ({ browser }) => {
   const { guesser } = await setUpGame({ browser })
-  const session = await guesser.evaluate(() => sessionStorage.getItem('clues-for-two.session'))
+  const session = await guesser.evaluate(() => sessionStorage.getItem('hushwords.session'))
   const tab = await guesser.context().newPage()
-  await tab.addInitScript(value => sessionStorage.getItem('clues-for-two.session') ?? sessionStorage.setItem('clues-for-two.session', value), session)
+  await tab.addInitScript(value => sessionStorage.getItem('hushwords.session') ?? sessionStorage.setItem('hushwords.session', value), session)
   await tab.goto(guesser.url())
   await expect(tab.locator('#board')).toBeVisible()
   await expect(guesser.locator('#message-text')).toContainText('another tab')
@@ -327,7 +327,7 @@ test('messages wait for each other instead of answering each other', async ({ pa
 test('blocked or damaged browser storage does not stop anyone from playing', async ({ browser }) => {
   for (const damage of [
     () => { for (const name of ['localStorage', 'sessionStorage']) Object.defineProperty(window, name, { get() { throw new Error('blocked') } }) },
-    () => { for (const storage of [localStorage, sessionStorage]) for (const key of ['nickname', 'session', 'browser']) storage.setItem(`clues-for-two.${key}`, '{oops') },
+    () => { for (const storage of [localStorage, sessionStorage]) for (const key of ['nickname', 'session', 'browser']) storage.setItem(`hushwords.${key}`, '{oops') },
   ]) {
     const page = await (await browser.newContext()).newPage()
     await page.addInitScript(damage)

@@ -27,7 +27,7 @@ function requirePassword(password) {
       if (crypto.timingSafeEqual(hash(credentials.slice(credentials.indexOf(':') + 1)), expected)) return next()
       failures.push(now)
     }
-    res.set('WWW-Authenticate', 'Basic realm="Clues For Two admin", charset="UTF-8"')
+    res.set('WWW-Authenticate', 'Basic realm="Hushwords admin", charset="UTF-8"')
     res.status(401).send('Wrong password.')
   }
 }

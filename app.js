@@ -9,7 +9,7 @@ const { httpServer, announce, close } = createServer(settings, {
 })
 
 httpServer.listen(settings.port, () => {
-  console.log(`Clues For Two is running at http://localhost:${httpServer.address().port}`)
+  console.log(`Hushwords is running at http://localhost:${httpServer.address().port}`)
   if (settings.requireHttps) console.log('HTTPS required')
 })
 

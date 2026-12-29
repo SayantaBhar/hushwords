@@ -21,7 +21,7 @@ function localSettings(t, source) {
 
 test('the environment wins over local settings, which win over the defaults', t => {
   const file = localSettings(t, 'module.exports = { timeout: 5, consensus: "consensus" }')
-  const settings = loadSettings({ cluesfortwo_settings: '{"timeout": 7}', PORT: '1234', REQUIRE_HTTPS: 'true' }, file)
+  const settings = loadSettings({ hushwords_settings: '{"timeout": 7}', PORT: '1234', REQUIRE_HTTPS: 'true' }, file)
   assert.equal(settings.timeout, 7)
   assert.equal(settings.consensus, 'consensus')
   assert.equal(settings.minGuessDelay, 1000)
@@ -34,7 +34,7 @@ test('the environment wins over local settings, which win over the defaults', t 
 test('settings that cannot be used are reported', t => {
   const error = t.mock.method(console, 'error', () => {})
   for (const json of ['{nope', '[1]', '"text"', 'null']) {
-    assert.equal(loadSettings({ cluesfortwo_settings: json }, NO_FILE).timeout, 2100)
+    assert.equal(loadSettings({ hushwords_settings: json }, NO_FILE).timeout, 2100)
   }
   assert.equal(error.mock.callCount(), 4)
   assert.throws(() => loadSettings({}, localSettings(t, 'require("no-such-module")')), /no-such-module/)

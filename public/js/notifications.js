@@ -1,7 +1,7 @@
 import { $ } from './ui.js'
 import { deviceStorage } from './storage.js'
 
-const STORAGE_KEY = 'clues-for-two.notifications'
+const STORAGE_KEY = 'hushwords.notifications'
 
 const wanted = () => deviceStorage.get(STORAGE_KEY) === true
 const permitted = () => window.Notification?.permission === 'granted'
@@ -36,7 +36,7 @@ function showNote(text) {
 
 function send(body) {
   try {
-    new Notification('Clues For Two', { body, vibrate: [100, 100], tag: 'turn', renotify: true })
+    new Notification('Hushwords', { body, vibrate: [100, 100], tag: 'turn', renotify: true })
     return true
   } catch (e) {
     // Android browsers only allow notifications from service workers.

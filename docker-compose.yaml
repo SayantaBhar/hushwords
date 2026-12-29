@@ -1,5 +1,5 @@
 services:
-  clues-for-two:
+  hushwords:
     build: .
     restart: unless-stopped
     ports:

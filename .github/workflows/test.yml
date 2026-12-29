@@ -40,8 +40,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t clues-for-two .
-      - run: docker run -d --name game -p 2000:2000 clues-for-two
+      - run: docker build -t hushwords .
+      - run: docker run -d --name game -p 2000:2000 hushwords
       - run: curl --fail --silent --retry 10 --retry-all-errors --retry-delay 1 http://localhost:2000/status
       - run: docker logs game
         if: always()

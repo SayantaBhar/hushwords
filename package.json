@@ -1,5 +1,5 @@
 {
-  "name": "clues-for-two",
+  "name": "hushwords",
   "version": "1.0.0",
   "description": "Multiplayer word-guessing party game for the browser, based on Codenames",
   "main": "app.js",

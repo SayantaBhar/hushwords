@@ -1,4 +1,4 @@
-# Clues For Two
+# Hushwords
 
 A word-guessing party game for two teams, played in the browser. It is based on
 the board game [Codenames](https://czechgames.com/en/codenames/). One person
@@ -37,11 +37,11 @@ disconnected for a few seconds during a deploy, and then continue their game.
 ## Settings
 
 [`settings.js`](settings.js) lists every setting with its default. Override them
-in `local_settings.js`, or with a JSON object in the `cluesfortwo_settings`
+in `local_settings.js`, or with a JSON object in the `hushwords_settings`
 environment variable, which wins over both:
 
 ```sh
-cluesfortwo_settings='{"consensus": "single", "timeout": 1800}' npm start
+hushwords_settings='{"consensus": "single", "timeout": 1800}' npm start
 ```
 
 The `local_settings.js` in this repository offers four of the word lists, and
@@ -54,7 +54,7 @@ starts rooms with whole-team voting. If your group gives clues out loud, set
 | `REDIS_URL`            | Redis or Valkey to save games in (optional)               |
 | `ADMIN_PASSWORD`       | Turns on the admin page, at least 12 characters (optional) |
 | `REQUIRE_HTTPS`        | `true` redirects HTTP to HTTPS, when behind a proxy       |
-| `cluesfortwo_settings` | Settings as JSON                                          |
+| `hushwords_settings`   | Settings as JSON                                          |
 | `API_TOKEN`            | Heroku API token, only for the `doDailyRestart` setting   |
 
 The admin page is at `/admin`. It lists the rooms and who is in them, and can
@@ -101,8 +101,11 @@ npm run test:e2e                  # whole games in a real browser, and accessibi
 
 # Credits
 
-Based on Codenames.plus by [Joooop](https://joemar.me), with contributions from
-[Daniel Perelman](https://aweirdimagination.net/~perelman/) and
+Hushwords is a fan project. It is not affiliated with or endorsed by Czech Games
+Edition, the publisher of Codenames.
+
+It was called Clues For Two before. Based on Codenames.plus by [Joooop](https://joemar.me), with
+contributions from [Daniel Perelman](https://aweirdimagination.net/~perelman/) and
 [Sayanta Bhar](https://github.com/SayantaBhar).
 
 [`words.json`](server/words.json) was copied from [jbowens/codenames](https://github.com/jbowens/codenames)'s [`words.json`](https://github.com/jbowens/codenames/blob/master/frontend/words.json). See [its commit history](https://github.com/jbowens/codenames/commits/master/frontend/words.json) for contributions to that file.
