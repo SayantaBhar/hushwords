@@ -171,6 +171,10 @@ body:not([data-view="lobby"]) #lobby, body:not([data-view="game"]) #game { displ
 #topbar { grid-area: topbar; display: flex; align-items: center; gap: .5rem; }
 #topbar h1 { font-size: 1.25rem; }
 #room-name { margin: 0 auto 0 .5rem; padding-left: 1rem; border-left: 2px solid var(--line); overflow-wrap: anywhere; }
+#sound { display: grid; place-items: center; padding-inline: .5rem; }
+#sound svg { width: 1.375rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#sound[aria-pressed="true"] .off, #sound[aria-pressed="false"] .on { display: none; }
+#topbar .short { display: none; }
 #play { grid-area: play; display: flex; flex-direction: column; gap: .75rem; }
 #sidebar { grid-area: sidebar; display: flex; flex-direction: column; gap: 1.5rem; }
 
@@ -384,8 +388,13 @@ dialog h2 { font-size: 1.5rem; }
 #help ul { padding-left: 1.25rem; list-style: square; }
 #message { width: min(26rem, 100% - 2rem); padding-top: 1.5rem; }
 #message p { font-size: 1.125rem; }
-#message input { width: 100%; margin-top: 1rem; }
 #message .buttons { margin-top: 1.25rem; }
+#invite-dialog { width: min(24rem, 100% - 2rem); }
+#invite-room { overflow-wrap: anywhere; }
+#qr-code { display: block; width: min(16rem, 100%); margin: 1rem auto; border-radius: 6px; }
+#invite-link { width: 100%; text-overflow: ellipsis; }
+#invite-dialog .buttons { margin-top: .75rem; }
+#invite-dialog .buttons .button { flex: 1; }
 
 .setting { padding: .75rem 0; }
 .setting legend, .setting > label[for] { margin-bottom: .25rem; font-size: 1.0625rem; font-weight: 600; }
@@ -492,7 +501,8 @@ body:has(#connection:not([hidden])) dialog { max-height: calc(100dvh - 5rem); ma
 @media (max-width: 40rem) {
   #game { padding: .5rem .5rem 2rem; gap: .5rem; }
   #topbar { flex-wrap: wrap; gap: .4rem; }
-  #topbar h1 { display: none; }
+  #topbar :is(h1, .long) { display: none; }
+  #topbar .short { display: inline; }
   #room-name { margin-left: .25rem; padding: 0; border: 0; font-weight: 600; }
   #topbar .button { padding-inline: .6rem; }
   #turn { grid-template-columns: 3.5rem minmax(0, 1fr) 3.5rem; min-height: 6.25rem; }

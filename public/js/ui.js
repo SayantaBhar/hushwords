@@ -60,7 +60,7 @@ export function announce(text) {
 // Dialogs
 ////////////////////////////////////////////////////////////////////////////
 
-function openDialog(dialog) {
+export function openDialog(dialog) {
   dialog.showModal()
   if (!$('#connection').hidden) raise($('#connection'))
 }
@@ -77,15 +77,12 @@ export function showMessage(text, options = {}) {
 }
 
 function showNextMessage() {
-  const { text, options: { ok = 'OK', cancel = null, value = null } } = messages[0]
+  const { text, options: { ok = 'OK', cancel = null } } = messages[0]
   $('#message-text').textContent = text
   $('#message-ok').textContent = ok
   $('#message-cancel').textContent = cancel || ''
   $('#message-cancel').hidden = !cancel
-  $('#message-value').value = value || ''
-  $('#message-value').hidden = !value
   if (!$('#message').open) openDialog($('#message'))
-  if (value) $('#message-value').select()
 }
 
 function answerMessage(answer) {
@@ -106,7 +103,7 @@ export function setUpDialogs() {
   document.querySelectorAll('[data-opens]').forEach(button => {
     button.addEventListener('click', () => openDialog($('#' + button.dataset.opens)))
   })
-  document.querySelectorAll('#settings, #help').forEach(dialog => {
+  document.querySelectorAll('#settings, #help, #invite-dialog').forEach(dialog => {
     dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close() })
   })
   $('#message-ok').addEventListener('click', () => answerMessage(true))

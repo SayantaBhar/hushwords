@@ -308,6 +308,104 @@ test('everyone but the spymaster is notified of a clue, whichever team it is for
   expect(await notifications(otherSpymaster)).toEqual(["It's your turn to give a clue."])
 })
 
+test('clues, cards and the last seconds make a sound, unless muted', async ({ browser }) => {
+  test.slow()
+  const { spymaster, guesser, active, find, errors } = await setUpGame({ browser })
+  await guesser.evaluate(() => {
+    window.notes = []
+    window.OscillatorNode = class extends OscillatorNode {
+      constructor(audio, options) { super(audio, options); window.notes.push(options.frequency) }
+    }
+  })
+  const notes = () => guesser.evaluate(() => window.notes.splice(0))
+  const [mine, another] = await find(active)
+  const [neutral] = await find('neutral')
+
+  await giveClue(spymaster, 'ocean', 'unlimited')
+  await expect(guesser.locator('#turn-headline')).toHaveText('OCEAN ∞')
+  expect(await notes()).toHaveLength(3)
+  await expect(guesser.locator('#new-clue')).toBeHidden()
+  await guesser.locator('.tile').nth(mine).click()
+  await expect(guesser.locator('.tile').nth(mine)).toHaveClass(/flipped/)
+  const [low, high] = await notes()
+  expect(high).toBeGreaterThan(low)
+
+  const sound = guesser.getByRole('button', { name: 'Sounds' })
+  await expect(sound).toHaveAttribute('aria-pressed', 'true')
+  await sound.click()
+  await expect(sound).toHaveAttribute('aria-pressed', 'false')
+  await guesser.waitForTimeout(1000)    // between two guesses
+  await guesser.locator('.tile').nth(another).click()
+  await expect(guesser.locator('.tile').nth(another)).toHaveClass(/flipped/)
+  expect(await notes()).toEqual([])
+  await sound.click()
+  expect(await notes()).toHaveLength(2)
+
+  await guesser.waitForTimeout(1000)
+  await guesser.locator('.tile').nth(neutral).click()
+  await expect(guesser.locator('.tile').nth(neutral)).toHaveClass(/flipped/)
+  const [first, second] = await notes()
+  expect(second).toBeLessThan(first)
+
+  await guesser.getByRole('button', { name: 'Settings' }).click()
+  await guesser.getByLabel('Turn timer').selectOption('30')
+  await expect(guesser.locator('#timer')).toBeVisible()
+  await guesser.waitForTimeout(3000)
+  expect(await notes()).toEqual([])
+  await expect(guesser.locator('#timer')).toHaveClass(/urgent/, { timeout: 20_000 })
+  await expect.poll(async () => guesser.evaluate(() => window.notes.length)).toBeGreaterThanOrEqual(3)
+  expect(errors).toEqual([])
+})
+
+test('the screen stays on during a game', async ({ page }) => {
+  await page.clock.install()
+  await page.addInitScript(() => {
+    window.locks = 0
+    Object.defineProperty(navigator, 'wakeLock', { value: {
+      request: async () => {
+        window.locks++
+        const lock = new EventTarget()
+        lock.release = async () => { window.locks--; lock.dispatchEvent(new Event('release')) }
+        return lock
+      },
+    } })
+  })
+  const locks = () => page.evaluate(() => window.locks)
+  await page.goto('/')
+  await page.getByLabel('Room name').fill(`Room ${Math.random().toString(36).slice(2, 10)}`)
+  expect(await locks()).toBe(0)
+  await join(page, 'Ann', 'Create room')
+  await expect.poll(locks).toBe(1)
+  await page.clock.runFor(5 * 60_000)
+  expect(await locks()).toBe(1)
+  await page.clock.runFor(6 * 60_000)
+  expect(await locks()).toBe(0)
+  await page.mouse.move(50, 50)
+  await page.clock.runFor(11_000)
+  expect(await locks()).toBe(1)
+  await page.getByRole('button', { name: 'Leave' }).click()
+  await expect.poll(locks).toBe(0)
+})
+
+test('friends can be invited with a QR code, a link or the share menu', async ({ browser }) => {
+  const { guesser, errors } = await setUpGame({ browser })
+  await guesser.evaluate(() => {
+    navigator.share = async data => { window.shared = data }
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.copied = text } } })
+  })
+  await guesser.getByRole('button', { name: 'Invite' }).click()
+  await expect(guesser.getByRole('img', { name: /QR code/ })).toBeVisible()
+  await expect(guesser.getByLabel('Invite link', { exact: true })).toHaveValue(guesser.url())
+  await guesser.getByRole('button', { name: 'Share' }).click()
+  expect(await guesser.evaluate(() => window.shared.url)).toBe(guesser.url())
+  await guesser.getByRole('button', { name: 'Copy link' }).click()
+  await expect(guesser.locator('#toast')).toHaveText('Invite link copied.')
+  expect(await guesser.evaluate(() => window.copied)).toBe(guesser.url())
+  await guesser.getByRole('button', { name: 'Done' }).click()
+  await expect(guesser.locator('#invite-dialog')).toBeHidden()
+  expect(errors).toEqual([])
+})
+
 test('messages wait for each other instead of answering each other', async ({ page }) => {
   await page.goto('/')
   const answers = page.evaluate(async () => {
@@ -451,7 +549,7 @@ for (const [device, viewport] of Object.entries({ phone: { width: 360, height: 7
     expect(await guesser.locator('.tile').evaluateAll(tiles => tiles
       .filter(tile => tile.querySelector('.word').scrollWidth > tile.clientWidth).length)).toBe(0)
 
-    for (const [button, dialog] of [['Settings', '#settings'], ['How to play', '#help']]) {
+    for (const [button, dialog] of [['Settings', '#settings'], [/^(How to play|Help)$/, '#help'], ['Invite', '#invite-dialog']]) {
       await guesser.getByRole('button', { name: button }).click()
       await expect(guesser.locator(dialog)).toBeVisible()
       await check(guesser)

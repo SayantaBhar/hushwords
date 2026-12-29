@@ -2,6 +2,9 @@ import { $, announce, closeDialogs, setUpDialogs, showConnectionLost, showMessag
 import { deviceStorage, tabStorage } from './storage.js'
 import { hideNewClue, showNewClue } from './new-clue.js'
 import { notify, setUpNotifications } from './notifications.js'
+import { setUpInvite, showInvite } from './invite.js'
+import { keepAwake } from './keep-awake.js'
+import { play, setUpSounds } from './sounds.js'
 import {
   buildBoard, clueText, describeTurn, forgetTextWidths, isMyTurnToClue, render, renderTimer, teamName,
 } from './render.js'
@@ -11,12 +14,16 @@ const BROWSER_KEY = 'hushwords.browser'
 const SESSION_KEY = 'hushwords.session'
 const REPLY_TIMEOUT = 10000
 const ACTIVE_INTERVAL = 60000
+const SCREEN_ON_TIME = 10 * 60000    // since anything last happened
+const LAST_SECONDS = 10
 
 // The game may be hosted in a subdirectory.
 const socket = io({ path: new URL('socket.io', document.baseURI).pathname })
 
 let state = null          // the latest gameState from the server, or null in the lobby
 let turnDeadline = null   // when the turn timer runs out, in performance.now() time
+let lastMoveAt = 0        // when anything last changed in the game
+let secondsLeft = null    // on the turn timer, at the last look
 let unsavedWords = null   // custom words that haven't reached the server yet
 
 // Sends a message, showing any error. Resolves to the server's reply, or to
@@ -147,6 +154,7 @@ function stopIfAway() {
 
 async function waitForReturn() {
   away = true
+  updateKeepAwake()
   socket.disconnect()
   showConnectionLost(false)
   closeDialogs()
@@ -177,6 +185,7 @@ function showLobby(error = '') {
   state = null
   turnDeadline = null
   unsavedWords = null
+  updateKeepAwake()
   document.title = 'Hushwords'
   document.body.dataset.view = 'lobby'
   delete document.body.dataset.team
@@ -240,6 +249,8 @@ socket.on('gameState', next => {
   const previous = state?.room.name === next.room.name ? state : null
   state = next
   turnDeadline = next.timeLeft === null ? null : performance.now() + next.timeLeft
+  if (JSON.stringify(next.game) !== JSON.stringify(previous?.game)) lastMoveAt = Date.now()
+  updateKeepAwake()
 
   const entering = document.body.dataset.view !== 'game'
   document.body.dataset.view = 'game'
@@ -268,6 +279,8 @@ function announceChanges(next, previous) {
   const newClueTitle = `New clue for ${teamName(next, game.turn)}`
   if (isNewClue) showNewClue({ team: game.turn, title: newClueTitle, text: clueText(game.clue) })
   else if (!game.clue || game.over) hideNewClue()
+  if (isNewClue) play('clue')
+  else if (flipped.length > 0) play(flipped.at(-1).type === flipped.at(-1).team ? 'hit' : 'miss')
 
   if (isMyTurnToClue(next) && !isMyTurnToClue(previous)) {
     notify("It's your turn to give a clue.")
@@ -279,8 +292,21 @@ function announceChanges(next, previous) {
 }
 
 setInterval(() => {
-  if (state && turnDeadline !== null) renderTimer(turnDeadline, state.room.timerSeconds)
+  if (!state || turnDeadline === null) {
+    secondsLeft = null
+    return
+  }
+  renderTimer(turnDeadline, state.room.timerSeconds)
+  const before = secondsLeft
+  secondsLeft = Math.ceil((turnDeadline - performance.now()) / 1000)
+  if (secondsLeft !== before && secondsLeft > 0 && secondsLeft <= LAST_SECONDS && !document.hidden) play('tick')
 }, 250)
+
+// Not forever, or a phone that was put down would run out of battery.
+function updateKeepAwake() {
+  keepAwake(!!state && !away && Date.now() - Math.max(lastUsedAt, lastMoveAt) < SCREEN_ON_TIME)
+}
+setInterval(updateKeepAwake, 10000)
 
 socket.on('serverMessage', ({ msg }) => showMessage(msg))
 
@@ -357,16 +383,7 @@ $('#leave').addEventListener('click', async () => {
   showLobby()
 })
 
-$('#invite').addEventListener('click', async () => {
-  const link = inviteLink()
-  try {
-    await navigator.clipboard.writeText(link)
-    toast('Invite link copied. Anyone with it can join.')
-  } catch (e) {
-    // The clipboard is only available over HTTPS, and with permission.
-    showMessage('Share this link to invite people:', { ok: 'Done', value: link })
-  }
-})
+$('#invite').addEventListener('click', () => showInvite({ room: session.room, link: inviteLink() }))
 
 // Settings
 ////////////////////////////////////////////////////////////////////////////
@@ -411,6 +428,8 @@ socket.on('customWords', ({ words, savedBy }) => {
 
 setUpDialogs()
 setUpNotifications()
+setUpSounds()
+setUpInvite()
 
 document.fonts.ready.then(() => {
   forgetTextWidths()
