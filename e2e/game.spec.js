@@ -58,6 +58,7 @@ async function setUpGame({ browser }, { nicknames = ['Ann', 'Bob', 'Cleo'], cont
   return { spymaster, otherSpymaster, guesser, addGuesser, active, find, errors }
 }
 
+// Use clues that aren't in the word lists, or they may be on the board.
 async function giveClue(page, word = 'zzyzx', count = '2') {
   await page.getByLabel('Clue', { exact: true }).fill(word)
   await page.getByLabel('Number').selectOption(count)
@@ -294,9 +295,9 @@ test('a new clue is shown to everyone, and skipping it does not flip a card', as
   }, hidden)
   await setHidden(otherSpymaster, true)
 
-  await giveClue(spymaster, 'ocean')
+  await giveClue(spymaster, 'quibble')
   for (const page of [spymaster, guesser]) {
-    await expect(page.locator('#new-clue-text')).toHaveText('OCEAN 2')
+    await expect(page.locator('#new-clue-text')).toHaveText('QUIBBLE 2')
     await expect(page.locator('#new-clue')).toBeVisible()
   }
   const { x, y, width, height } = await guesser.locator('.tile').nth(12).boundingBox()
@@ -306,7 +307,7 @@ test('a new clue is shown to everyone, and skipping it does not flip a card', as
   await expect(guesser.locator('.tile.flipped')).toHaveCount(0)
 
   // Whoever was in another tab sees it when they come back.
-  await expect(otherSpymaster.locator('#turn-headline')).toHaveText('OCEAN 2')
+  await expect(otherSpymaster.locator('#turn-headline')).toHaveText('QUIBBLE 2')
   await expect(otherSpymaster.locator('#new-clue')).toBeHidden()
   await setHidden(otherSpymaster, false)
   await expect(otherSpymaster.locator('#new-clue')).toBeVisible()
@@ -314,7 +315,7 @@ test('a new clue is shown to everyone, and skipping it does not flip a card', as
 
   // It isn't new after a reload.
   await guesser.reload()
-  await expect(guesser.locator('#turn-headline')).toHaveText('OCEAN 2')
+  await expect(guesser.locator('#turn-headline')).toHaveText('QUIBBLE 2')
   await expect(guesser.locator('#new-clue')).toBeHidden()
   expect(errors).toEqual([])
 })
@@ -338,23 +339,23 @@ test('everyone but the spymaster is notified of a clue, whichever team it is for
   }
   const notifications = page => page.evaluate(() => window.notifications.splice(0).map(text => text.replace(/for \w+:/, 'for a team:')))
 
-  await giveClue(spymaster, 'first')
-  await expect(guesser.locator('#turn-headline')).toHaveText('FIRST 2')
-  await expect(otherSpymaster.locator('#turn-headline')).toHaveText('FIRST 2')
-  expect(await notifications(guesser)).toEqual(['New clue for a team: FIRST 2'])
-  expect(await notifications(otherSpymaster)).toEqual(['New clue for a team: FIRST 2'])
+  await giveClue(spymaster, 'former')
+  await expect(guesser.locator('#turn-headline')).toHaveText('FORMER 2')
+  await expect(otherSpymaster.locator('#turn-headline')).toHaveText('FORMER 2')
+  expect(await notifications(guesser)).toEqual(['New clue for a team: FORMER 2'])
+  expect(await notifications(otherSpymaster)).toEqual(['New clue for a team: FORMER 2'])
   expect(await notifications(spymaster)).toEqual([])
 
   // The guesser misses the change of turns.
   await guesser.context().setOffline(true)
   await guesser.evaluate(() => window.webSockets.forEach(webSocket => webSocket.close()))
   await spymaster.getByRole('button', { name: 'End turn' }).click()
-  await giveClue(otherSpymaster, 'second')
-  await expect(spymaster.locator('#turn-headline')).toHaveText('SECOND 2')
+  await giveClue(otherSpymaster, 'latter')
+  await expect(spymaster.locator('#turn-headline')).toHaveText('LATTER 2')
   await guesser.context().setOffline(false)
-  await expect(guesser.locator('#turn-headline')).toHaveText('SECOND 2', { timeout: 15_000 })
-  expect(await notifications(guesser)).toEqual(['New clue for a team: SECOND 2'])
-  expect(await notifications(spymaster)).toEqual(['New clue for a team: SECOND 2'])
+  await expect(guesser.locator('#turn-headline')).toHaveText('LATTER 2', { timeout: 15_000 })
+  expect(await notifications(guesser)).toEqual(['New clue for a team: LATTER 2'])
+  expect(await notifications(spymaster)).toEqual(['New clue for a team: LATTER 2'])
   expect(await notifications(otherSpymaster)).toEqual(["It's your turn to give a clue."])
 })
 
@@ -371,8 +372,8 @@ test('clues, cards and the last seconds make a sound, unless muted', async ({ br
   const [mine, another] = await find(active)
   const [neutral] = await find('neutral')
 
-  await giveClue(spymaster, 'ocean', 'unlimited')
-  await expect(guesser.locator('#turn-headline')).toHaveText('OCEAN ∞')
+  await giveClue(spymaster, 'quibble', 'unlimited')
+  await expect(guesser.locator('#turn-headline')).toHaveText('QUIBBLE ∞')
   expect(await notes()).toHaveLength(3)
   await expect(guesser.locator('#new-clue')).toBeHidden()
   await guesser.locator('.tile').nth(mine).click()
