@@ -1,3 +1,5 @@
+const { normalize } = require('./words.js')
+
 const BOARD_SIZE = 25
 const FIRST_TEAM_TILES = 9
 const SECOND_TEAM_TILES = 8
@@ -63,7 +65,7 @@ class Game {
     if (!word) return 'Enter a clue word.'
     if (!CLUE_COUNTS.includes(count)) return 'Choose how many words the clue is for.'
 
-    const parts = [word, ...word.split(/[\s-]+/)].map(part => part.toUpperCase())
+    const parts = [word, ...word.split(/[\s-]+/)].map(normalize)
     const onBoard = this.board.find(tile => !tile.flipped && parts.includes(tile.word))
     if (onBoard) return `${onBoard.word} is on the board, so it can't be part of the clue.`
 

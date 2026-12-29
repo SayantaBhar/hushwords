@@ -13,6 +13,20 @@ test('every configured card pack has enough clean words for a board', () => {
   }
 })
 
+test('our own word lists are large, tidy and fit on a card', () => {
+  const packs = loadCardPacks(settings.cardPacks)
+  for (const [name, script] of [['English', /^[A-Z-]+$/], ['Bengali', /^[\u0980-\u09ff ]+$/]]) {
+    const words = packs.get(name)
+    assert.ok(words.length >= 700, name)
+    assert.deepEqual(words.filter(word => !script.test(word) || word.length > 12), [], name)
+    assert.deepEqual(words.filter(word => words.includes(word + 'S') || words.includes(word + 'ES')), [], 'singular and plural')
+  }
+})
+
+test('letters that can be typed in two ways count as the same', () => {
+  assert.equal(parseCustomWords('\u09ae\u09df\u09c2\u09b0, \u09ae\u09af\u09bc\u09c2\u09b0').length, 1)
+})
+
 test('a pack that does not exist is reported', () => {
   assert.throws(() => loadCardPacks([{ name: 'Klingon', jsonName: 'Klingon' }]), /Klingon/)
 })

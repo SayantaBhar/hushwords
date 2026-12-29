@@ -40,15 +40,12 @@ module.exports = {
     {name: "green", deep: "#008000", light: "rgb(168, 235, 216)"},
   ],
 
-  defaultCardPacks: ["English (Original)"],
+  defaultCardPacks: ["English"],
   allowCustomCardPack: true,
   cardPacks: [
-    {name: "English (Original)", jsonName: "English (Original)"},
-    {name: "English (Duet)", jsonName: "English (Duet)"},
+    {name: "English", filename: "./server/english-words.txt"},
     // The Undercover word list is slightly different in words.json.
     {name: "English (Undercover) [NSFW]", filename: "./server/undercover-words.txt"},
-    // More English popular/general words
-    {name: "English (Extra)", filename: "./server/english-extra-words.txt"},
     {name: "Czech", jsonName: "Czech"},
     {name: "German (Original)", jsonName: "German (Original)"},
     {name: "German (Duett)", jsonName: "German (Duett)"},

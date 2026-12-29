@@ -13,13 +13,10 @@ var config = module.exports = {
   // Mentioning below card packs so that it overrides that long list in settings.js
   // And only these will be visible in UI
   cardPacks: [
-          {name: "English (Original)", jsonName: "English (Original)"},
-          {name: "English (Duet)", jsonName: "English (Duet)"},
-          // More English popular/general words
-          {name: "English (Extra)", filename: "./server/english-extra-words.txt"},
+          {name: "English", filename: "./server/english-words.txt"},
           {name: "Bengali", filename: "./server/bengali-words.txt"},
       ],
-  //defaultCardPacks: ["English (Original)", "English (Duet)", "English (Extra)"],
+  //defaultCardPacks: ["English", "Bengali"],
 
   /*additionalCardPacks: [
     {name: "Star Trek: TNG Pack", filename: "./server/st-tng-words.txt"},

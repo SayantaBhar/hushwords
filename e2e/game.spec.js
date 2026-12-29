@@ -104,7 +104,7 @@ test('nicknames, clues and custom words are never run as HTML', async ({ browser
   await expect(guesser.locator('#turn-headline')).toHaveText(`${nasty.toUpperCase()} 2`)
 
   await guesser.getByRole('button', { name: 'Settings' }).click()
-  await guesser.getByLabel('English (Original)').uncheck()
+  await guesser.getByLabel('English', { exact: true }).uncheck()
   await guesser.getByLabel('Custom').check()
   await guesser.getByLabel(/Your own words/).fill(Array.from({ length: 25 }, (_, i) => `<img src=${i}>`).join('\n'))
   await guesser.getByRole('button', { name: 'Done' }).click()

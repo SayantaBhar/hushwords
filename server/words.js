@@ -8,8 +8,11 @@ const CUSTOM_PACK = 'Custom'
 const MAX_CUSTOM_WORDS = 5000
 const MAX_WORD_LENGTH = 40
 
+// Some letters, such as the Bengali য়, can be typed in two ways that look the same.
+const normalize = word => word.trim().normalize('NFC').toUpperCase()
+
 function cleanWords(words) {
-  return [...new Set(words.map(word => word.trim().toUpperCase()).filter(Boolean))]
+  return [...new Set(words.map(word => normalize(word)).filter(Boolean))]
 }
 
 function parseCustomWords(text) {
@@ -38,4 +41,4 @@ function loadCardPacks(packs) {
   }))
 }
 
-module.exports = { loadCardPacks, parseCustomWords, CUSTOM_PACK }
+module.exports = { loadCardPacks, parseCustomWords, normalize, CUSTOM_PACK }

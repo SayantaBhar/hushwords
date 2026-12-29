@@ -44,7 +44,7 @@ environment variable, which wins over both:
 hushwords_settings='{"consensus": "single", "timeout": 1800}' npm start
 ```
 
-The `local_settings.js` in this repository offers four of the word lists, and
+The `local_settings.js` in this repository offers English and Bengali words, and
 starts rooms with whole-team voting. If your group gives clues out loud, set
 `requireClue` to `false` so that cards can be flipped without typing the clue.
 

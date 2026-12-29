@@ -531,6 +531,7 @@ test('a saved room copes with changed settings, and a different format is refuse
   const saved = { ...JSON.parse(JSON.stringify(room)), enabledPacks: ['Test', 'Gone'], colors: { red: 'gone', blue: 'green' } }
   const restored = Room.restore(saved, settings, cardPacks)
   assert.deepEqual(restored.enabledPacks, ['Test'])
+  assert.deepEqual(Room.restore({ ...saved, enabledPacks: ['Gone'] }, settings, cardPacks).enabledPacks, ['Test'])
   assert.deepEqual([restored.palette.red.name, restored.palette.blue.name], ['red', 'green'])
   assert.equal(Room.restore({ ...saved, format: 0 }, settings, cardPacks), null)
 })

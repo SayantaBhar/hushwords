@@ -560,11 +560,13 @@ class Room {
   static restore({ format, usedWords, colors, timeLeft, game, ...saved }, settings, cardPacks, options) {
     if (format !== SAVE_FORMAT) return null
     const room = new Room(saved.name, saved.password, settings, cardPacks, options)
+    const defaultPacks = room.enabledPacks
     Object.assign(room, saved)
     room.game = Game.restore(game)
     room.game.enforceGuessLimit = settings.enforceGuessLimit
     room.usedWords = new Set(usedWords)
-    room.enabledPacks = saved.enabledPacks.filter(pack => room.availablePacks.includes(pack))
+    const packs = saved.enabledPacks.filter(pack => room.availablePacks.includes(pack))
+    room.enabledPacks = packs.length > 0 ? packs : defaultPacks    // the packs may have been replaced
     TEAMS.forEach(team => {
       room.palette[team] = settings[team + 'Palette'].find(({ name }) => name === colors[team]) || room.palette[team]
     })
