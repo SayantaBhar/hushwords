@@ -28,7 +28,7 @@ test('letters that can be typed in two ways count as the same', () => {
 })
 
 test('a pack that does not exist is reported', () => {
-  assert.throws(() => loadCardPacks([{ name: 'Klingon', jsonName: 'Klingon' }]), /Klingon/)
+  assert.throws(() => loadCardPacks([{ name: 'Klingon', filename: './server/klingon-words.txt' }]), /klingon/)
 })
 
 test('custom words are split, trimmed, upper-cased and deduplicated', () => {

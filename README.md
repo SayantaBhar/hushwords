@@ -44,9 +44,13 @@ environment variable, which wins over both:
 hushwords_settings='{"consensus": "single", "timeout": 1800}' npm start
 ```
 
-The `local_settings.js` in this repository offers English and Bengali words, and
-starts rooms with whole-team voting. If your group gives clues out loud, set
-`requireClue` to `false` so that cards can be flipped without typing the clue.
+The `local_settings.js` in this repository starts rooms with whole-team voting.
+If your group gives clues out loud, set `requireClue` to `false` so that cards
+can be flipped without typing the clue.
+
+The words are in [`server/english-words.txt`](server/english-words.txt) and
+[`server/bengali-words.txt`](server/bengali-words.txt), one per line. To offer
+another list, add its file to `additionalCardPacks`.
 
 | Environment variable   | Purpose                                                   |
 | ---------------------- | --------------------------------------------------------- |
@@ -107,8 +111,6 @@ Edition, the publisher of Codenames.
 It was called Clues For Two before. Based on Codenames.plus by [Joooop](https://joemar.me), with
 contributions from [Daniel Perelman](https://aweirdimagination.net/~perelman/) and
 [Sayanta Bhar](https://github.com/SayantaBhar).
-
-[`words.json`](server/words.json) was copied from [jbowens/codenames](https://github.com/jbowens/codenames)'s [`words.json`](https://github.com/jbowens/codenames/blob/master/frontend/words.json). See [its commit history](https://github.com/jbowens/codenames/commits/master/frontend/words.json) for contributions to that file.
 
 Skulls background pattern used for assassin tiles is from [Hero Patterns](http://www.heropatterns.com/) licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). (Slightly modified to remove the lines and leave just the skulls.)
 
