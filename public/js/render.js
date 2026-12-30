@@ -21,9 +21,15 @@ export const isMyTurnToGuess = state =>
 // What the cards are called that a clue from this team should be about.
 const ownType = (state, team) => isPair(state) ? 'gold' : team
 
-// The players whose votes count, see guessers() in server/room.js.
+// See guessers() and voters() in server/room.js.
 const guessers = ({ players, game }) =>
   players.filter(player => player.team === game.turn && player.role === 'guesser' && player.connected)
+const votersOf = state => {
+  const taking = guessers(state).filter(player => !player.skipped)
+  return taking.length > 0 ? taking : guessers(state)
+}
+const undecidedOf = state => votersOf(state).filter(voter => voter.proposal === null)
+const nameOrCount = players => players.length > 1 ? `${players.length} others` : players[0].nickname
 
 // Set up once
 ////////////////////////////////////////////////////////////////////////////
@@ -134,7 +140,7 @@ export function describeTurn(state) {
   const guesses = game.guessesAllowed
     ? `Guess ${Math.min(game.guessesUsed + 1, game.guessesAllowed)} of ${game.guessesAllowed}`
     : `${plural(game.guessesUsed, 'guess', 'guesses')} so far`
-  const together = state.room.consensus === 'consensus' && guessers(state).length > 1
+  const together = state.room.consensus === 'consensus' && votersOf(state).length > 1
   return {
     status: isMyTurnToGuess(state) ? 'Your team is guessing' : `${active} is guessing`,
     headline: clueText(game.clue),
@@ -145,11 +151,12 @@ export function describeTurn(state) {
 // Where the team stands when everyone has to pick the same card.
 function describeVote(state) {
   const { room, game } = state
-  const voters = guessers(state)
+  const voters = votersOf(state)
   const mine = findYou(state).proposal
   if (state.you.canConfirm && mine === 'end') return 'Press End turn again to confirm'
   if (state.you.canConfirm) return `Tap ${game.board[mine].word} again to flip it`
   if (room.consensus === 'single') return null
+  if (isMyTurnToGuess(state) && findYou(state).skipped) return 'Your team continues without you, until you pick a card'
   const votes = voters.filter(voter => voter.proposal !== null)
   if (votes.length === 0) return null
 
@@ -157,9 +164,9 @@ function describeVote(state) {
   const picks = new Set(votes.map(voter => voter.proposal))
   if (picks.size > 1) return `${isMyTurnToGuess(state) ? 'Your' : 'Their'} picks differ`
   const [pick] = picks
-  const undecided = voters.filter(voter => voter.proposal === null).map(voter => voter.nickname)
+  const undecided = undecidedOf(state)
   if (undecided.length === 0) return `${voters.length === 1 ? voters[0].nickname : 'Everyone'} picked ${name(pick)}, and has to confirm`
-  return `${votes.length} of ${voters.length} for ${name(pick)}, waiting for ${undecided.length > 1 ? `${undecided.length} others` : undecided[0]}`
+  return `${votes.length} of ${voters.length} for ${name(pick)}, waiting for ${nameOrCount(undecided)}`
 }
 
 function renderTurn(state, previous) {
@@ -350,6 +357,8 @@ function renderActions(state, previous) {
     || (isPair(state) ? you.team === game.turn : you.role === 'spymaster' && !stuck)
   $('#end-turn-text').textContent = you.canConfirm && findYou(state).proposal === 'end' ? 'Tap again to end turn' : 'End turn'
   renderMarks($('#end-turn .marks'), state, state.players.filter(player => player.proposal === 'end'))
+  $('#skip').hidden = you.skipIn !== 0
+  if (you.skipIn === 0) $('#skip').textContent = `Continue without ${nameOrCount(undecidedOf(state))}`
   $('#new-game').disabled = !you.canChangeRoom
   $('#new-game').classList.toggle('primary', game.over)
 }

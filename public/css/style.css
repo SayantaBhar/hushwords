@@ -704,3 +704,33 @@ body:has(#connection:not([hidden])) dialog { max-height: calc(100dvh - 5rem); ma
   .lobby-card { padding: 1.5rem; }
   #new-clue-card { padding: 1rem 1.5rem 1.25rem; }
 }
+
+/* On a phone held sideways, everything else goes next to the board. */
+@media (orientation: landscape) and (min-width: 35rem) and (max-width: 64rem) and (max-height: 30rem) {
+  #game { gap: .4rem; padding: .4rem .75rem 1rem; }
+  #topbar .button { min-height: 2rem; padding-block: 0; }
+  body:not(.in-lobby) #play { display: grid; grid-template: "board turn" auto "board actions" 1fr "recap recap" auto / minmax(0, 1fr) 15rem; gap: .5rem .75rem; }
+  #turn { grid-area: turn; grid-template-columns: 3rem minmax(0, 1fr) 3rem; min-height: 5.5rem; }
+  #turn .side[data-team="blue"] { clip-path: inset(0 0 0 3rem); }
+  #turn[data-turn="red"] .side[data-team="blue"] { clip-path: inset(0 0 0 calc(100% - 3rem)); }
+  #turn-text { padding: .25rem; }
+  #turn-headline { font-size: 1.375rem; }
+  #turn-headline.long { font-size: 1.125rem; }
+  #turn-status, #turn-detail { font-size: .8125rem; line-height: 1.25; }
+  #turn-detail { min-height: 2lh; }
+  .remaining { font-size: .8125rem; }
+  .remaining b { font-size: 1.5rem; }
+  .mascot { display: none; }
+  #timer-text { right: .5rem; font-size: .8125rem; }
+  #board { --word-size: 1.25rem; grid-area: board; align-self: start; gap: .3rem; }
+  .tile { height: max(2.75rem, calc((100dvh - 5rem) / 5)); }
+  .tile :is(.links, .confirm) { font-size: .6875rem; }
+  #actions { grid-area: actions; gap: .5rem; }
+  #clue-form { padding: .5rem .75rem .75rem; }
+  #clue-links { font-size: .8125rem; line-height: 1.25; }
+  .clue-fields { gap: .4rem; margin-top: .25rem; }
+  .clue-fields :is(input, select, .button) { min-height: 2.25rem; padding-block: 0; }
+  #tip { flex-wrap: wrap; }
+  #tip-text { flex: 1 1 8rem; font-size: .875rem; }
+  #recap { grid-area: recap; }
+}

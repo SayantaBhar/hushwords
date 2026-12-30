@@ -324,6 +324,43 @@ test('when the last player to disagree goes, the others confirm by tapping again
   }
 })
 
+test('a team can continue without a teammate who has gone quiet, until they pick something', () => {
+  const { room, clock, active, find, click, giveClue, guesser, guesser2, otherGuesser, spymaster } = setUpRoom({ consensus: 'consensus' })
+  const skip = player => room.skipUndecided(player, room.game.id, room.game.turnNumber)
+  const skipIn = player => room.viewFor(player).you.skipIn
+  giveClue('3')
+  const tile = find(active)
+  assert.equal(skipIn(guesser), null)
+  click(guesser, tile)
+  assert.equal(skipIn(guesser), 30_000)
+  clock.time += 29_999
+  assert.equal(skip(guesser), false, 'not right away')
+  clock.time += 1
+  for (const player of [guesser2, otherGuesser, spymaster]) assert.deepEqual([skipIn(player), skip(player)], [null, false])
+  assert.equal(skip(guesser), true)
+  assert.equal(room.game.board[tile].flipped, false, 'nothing flips by itself')
+  assert.equal(click(guesser, tile), true)
+  assert.equal(room.game.board[tile].flipped, true)
+
+  // They don't have to be waited for again, but they count again once they pick.
+  const next = find(active)
+  assert.equal(click(guesser2, next), true)
+  assert.equal(room.game.board[next].flipped, false)
+  assert.equal(guesser2.skipped, false)
+  assert.equal(click(guesser, next), true)
+  assert.equal(room.game.board[next].flipped, true)
+})
+
+test('nobody can be skipped while picks differ', () => {
+  const { room, clock, active, find, click, giveClue, guesser, guesser2 } = setUpRoom({ consensus: 'consensus' })
+  giveClue()
+  click(guesser, find(active))
+  click(guesser2, find('neutral'))
+  clock.time += 60_000
+  assert.equal(room.skipUndecided(guesser, room.game.id, room.game.turnNumber), false)
+  assert.equal(guesser2.skipped, false)
+})
+
 test('proposals can be taken back, but not changed too quickly', () => {
   const { clock, active, find, click, giveClue, guesser } = setUpRoom({ consensus: 'consensus' })
   giveClue()

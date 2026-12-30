@@ -465,6 +465,7 @@ function createServer(settings, { log = console.log, store = null } = {}) {
     onAction('start', (room, player, { gameId }) => room.start(player, gameId))
     onAction('declareClue', (room, player, { word, count }) => room.declareClue(player, word, count))
     onAction('endTurn', (room, player, { gameId, turnNumber }) => room.endTurn(player, gameId, turnNumber))
+    onAction('skipUndecided', (room, player, { gameId, turnNumber }) => room.skipUndecided(player, gameId, turnNumber))
     onAction('clickTile', (room, player, { index, gameId, turnNumber }) => room.clickTile(player, index, gameId, turnNumber))
   })
 

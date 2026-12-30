@@ -293,6 +293,13 @@ socket.on('gameState', next => {
   document.body.dataset.view = 'game'
   if (isMyTurnToClue(next) && !(previous && isMyTurnToClue(previous))) $('#clue-form').reset()
   render(next, previous)
+  clearTimeout(skipTimeout)
+  if (next.you.skipIn > 0) {
+    skipTimeout = setTimeout(() => {
+      next.you.skipIn = 0
+      if (state === next) render(next, next)
+    }, next.you.skipIn)
+  }
   renderTimer(turnDeadline, next.room.timerSeconds)
   if (entering || next.room.inLobby !== previous?.room.inLobby) {
     // Not while someone is in the middle of something else, like the settings.
@@ -304,6 +311,7 @@ socket.on('gameState', next => {
 })
 
 let endingTimeout = null
+let skipTimeout = null    // until we may continue without a teammate
 
 function hideNews() {
   clearTimeout(endingTimeout)
@@ -433,6 +441,12 @@ $('#clue-form').addEventListener('submit', async e => {
 })
 
 $('#end-turn').addEventListener('click', () => send('endTurn', currentTurn()))
+
+$('#skip').addEventListener('click', async () => {
+  const { ok } = await send('skipUndecided', currentTurn())
+  // They still have to confirm it.
+  if (ok) ($('.tile.confirmable') ?? $('#end-turn')).focus({ preventScroll: true })
+})
 
 $('#new-game').addEventListener('click', async () => {
   const { id, over } = state.game

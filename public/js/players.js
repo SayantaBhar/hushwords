@@ -24,6 +24,7 @@ function describePlayer(state, player) {
   if (room.inLobby) return ''
   if (player.proposal === 'end') return 'end turn?'
   if (player.proposal !== null) return `${game.board[player.proposal].word}?`
+  if (player.skipped && !game.over) return 'sitting out'
   if (isPair(state) && !game.over && player.team === actingTeam(state)) return game.clue ? 'guessing' : 'thinking'
   return ''
 }

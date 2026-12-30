@@ -94,6 +94,7 @@ class Room {
       retiredFrom: null,
       proposal: null,
       lastGuessAt: 0,
+      skipped: false,       // the team continues without them, until they pick something
       lastActiveAt: this.now(),
       afkWarned: false,
       connected: true,
@@ -159,6 +160,7 @@ class Room {
     player.disconnectedAt = null
     player.away = false
     player.quit = false
+    player.skipped = false
     player.lastActiveAt = lastActiveAt
     player.afkWarned = false
     this.host ?? this.findHost()
@@ -182,10 +184,16 @@ class Room {
     return this.present.find(player => player.team === team && player.role === 'spymaster')
   }
 
-  // The players whose votes count. Those who lost their connection don't hold
-  // up the rest of the team.
+  // Those who lost their connection don't hold up the rest of the team.
   guessers(team) {
     return this.players.filter(player => player.team === team && player.role === 'guesser' && player.connected)
+  }
+
+  // The players whose votes count.
+  voters(team) {
+    const guessers = this.guessers(team)
+    const taking = guessers.filter(player => !player.skipped)
+    return taking.length > 0 ? taking : guessers
   }
 
   isPlaying(player) {
@@ -270,6 +278,7 @@ class Room {
     player.team = team
     player.retiredFrom = null
     player.proposal = null
+    player.skipped = false
     this.updateTimer()
     return true
   }
@@ -560,6 +569,7 @@ class Room {
     this.players.forEach(player => {
       if (player.away) player.role = 'guesser'
       player.seenKey = player.role === 'spymaster'
+      player.skipped = false
       if (this.isPair && !player.away) this.showKey(player)
     })
     this.clearProposals()
@@ -635,6 +645,7 @@ class Room {
   // The team can also come to agree because the last player to disagree left.
   // That doesn't make the move by itself, someone has to confirm it.
   decide(player, proposal, move) {
+    player.skipped = false
     if (this.canConfirm(player, proposal)) {
       if (this.now() - player.lastGuessAt < CONFIRM_DELAY) return false
     } else {
@@ -651,7 +662,7 @@ class Room {
   }
 
   decidesAlone(player) {
-    return this.isPair || this.consensus === 'single' || this.guessers(player.team).length === 1
+    return this.isPair || this.consensus === 'single' || this.voters(player.team).length === 1
   }
 
   // Whether proposing the same thing again makes the move, rather than taking
@@ -676,8 +687,31 @@ class Room {
   }
 
   isUnanimous(proposal) {
-    const voters = this.guessers(this.guessingTeam)
+    const voters = this.voters(this.guessingTeam)
     return voters.length > 0 && voters.every(player => player.proposal === proposal)
+  }
+
+  // The teammates without a pick, if everyone else has agreed on one.
+  get undecided() {
+    if (this.isPair || this.consensus === 'single' || !this.canGuess) return []
+    const voters = this.voters(this.guessingTeam)
+    const picks = new Set(voters.map(player => player.proposal).filter(proposal => proposal !== null))
+    return picks.size === 1 ? voters.filter(player => player.proposal === null) : []
+  }
+
+  // How long until this player may continue without them, or null.
+  skipIn(player) {
+    const voters = this.voters(this.guessingTeam)
+    if (player.proposal === null || !voters.includes(player) || this.undecided.length === 0) return null
+    const agreedAt = Math.max(...voters.map(({ lastGuessAt }) => lastGuessAt))
+    return Math.max(0, agreedAt + this.settings.skipDelay * 1000 - this.now())
+  }
+
+  // For when a teammate has gone quiet. Someone still has to confirm the pick.
+  skipUndecided(player, gameId, turnNumber) {
+    if (!this.isCurrentTurn(gameId, turnNumber) || this.skipIn(player) !== 0) return false
+    this.undecided.forEach(teammate => { teammate.skipped = true })
+    return true
   }
 
   clearProposals() {
@@ -810,7 +844,8 @@ class Room {
     const game = this.game
     return {
       you: { id: player.id, nickname: player.nickname, team: player.team, role: player.role,
-        isHost: player === this.host, canChangeRoom: !this.refuseChange(player), canConfirm: this.canConfirm(player) },
+        isHost: player === this.host, canChangeRoom: !this.refuseChange(player), canConfirm: this.canConfirm(player),
+        skipIn: this.skipIn(player) },
       room: {
         name: this.name,
         inLobby: this.inLobby,
@@ -830,8 +865,8 @@ class Room {
         red: this.describeTeam('red'),
         blue: this.describeTeam('blue'),
       },
-      players: this.present.map(({ id, nickname, team, role, proposal, connected }) =>
-        ({ id, nickname, team, role, proposal, connected })),
+      players: this.present.map(({ id, nickname, team, role, proposal, connected, skipped }) =>
+        ({ id, nickname, team, role, proposal, connected, skipped })),
       packs: this.describePacks(),
       timeLeft: this.turnEndsAt === null ? null : Math.max(0, this.turnEndsAt - this.now()),
       game: {

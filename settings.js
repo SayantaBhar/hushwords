@@ -8,6 +8,7 @@ module.exports = {
   reconnectGrace: 120, // # of seconds a disconnected player is still shown in the room
   emptyRoomGrace: 600, // # of seconds a room is kept once everyone has lost their connection
   minGuessDelay: 1000, // minimum # of milliseconds between guesses
+  skipDelay: 30, // # of seconds until a team that has to agree can continue without those who haven't picked
   enableTrolling: true, // allow non-active team to make guess proposals
   requireClue: true, // no guessing before the clue; set to false if you give clues out loud
   enforceGuessLimit: true, // end the turn after one more guess than the clue's number

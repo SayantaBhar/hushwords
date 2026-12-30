@@ -143,6 +143,7 @@
         </form>
         <div class="buttons">
           <button id="end-turn" class="button"><span id="end-turn-text">End turn</span> <span class="marks"></span></button>
+          <button id="skip" class="button" hidden></button>
           <span class="spacer"></span>
           <button class="button" data-opens="settings">Settings</button>
           <button id="new-game" class="button">New game</button>
@@ -307,7 +308,8 @@
     <h3>The team guesses</h3>
     <p>Guess one card at a time. You get <b>one more guess than the number</b>, and you can stop whenever you like.
       The room's settings decide who flips a card. Either any teammate can: tap a card once to suggest it, and again to
-      confirm. Or the whole team has to pick the same one.</p>
+      confirm. Or the whole team has to pick the same one. If a teammate goes quiet, you can continue without them after
+      a while.</p>
     <ul class="outcomes">
       <li><span class="mini-card patterned flipped" data-type="red" aria-hidden="true"></span>
         <p><b>Your agent:</b> keep guessing.</p></li>

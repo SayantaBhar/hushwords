@@ -27,7 +27,7 @@ const flip = async (page, index) => {
 
 // Starts a room with a spymaster on each team and a guesser on the team that
 // goes first. Any page error fails the test.
-async function setUpGame({ browser }, { nicknames = ['Ann', 'Bob', 'Cleo'], contextOptions = {} } = {}) {
+async function setUpGame({ browser }, { nicknames = ['Ann', 'Bob', 'Cleo'], contextOptions = {}, url = '/' } = {}) {
   const errors = []
   const open = async url => {
     const page = await (await browser.newContext(contextOptions)).newPage()
@@ -43,7 +43,7 @@ async function setUpGame({ browser }, { nicknames = ['Ann', 'Bob', 'Cleo'], cont
     await page.goto(url)
     return page
   }
-  const first = await open('/')
+  const first = await open(url)
   await first.getByLabel('Room name').fill(`Room ${Math.random().toString(36).slice(2, 10)}`)
   await first.getByLabel(/Password/).fill('a&b=c d')
   await join(first, nicknames[0], 'Create room')
@@ -1030,7 +1030,7 @@ test('a number the spymaster chose is kept, even if the server is slow', async (
   await expect(number).toHaveValue('2')
 })
 
-for (const [width, height] of [[320, 568], [375, 667], [844, 390], [1366, 650]]) {
+for (const [width, height] of [[320, 568], [375, 667], [667, 331], [844, 390], [1366, 650]]) {
   test(`everything important can be seen at ${width}x${height}`, async ({ browser }) => {
     test.slow()
     const contextOptions = { viewport: { width, height }, reducedMotion: 'reduce' }
@@ -1058,6 +1058,11 @@ for (const [width, height] of [[320, 568], [375, 667], [844, 390], [1366, 650]])
     const { spymaster, guesser, active, find } = await setUpGame({ browser }, { contextOptions })
     const [own] = await find(active)
     await spymaster.locator('.tile').nth(own).click()
+    if (width > height) {
+      await spymaster.evaluate(() => window.scrollTo(0, 0))
+      await expect(spymaster.locator('#board')).toBeInViewport({ ratio: 1 })
+      await expect(spymaster.getByRole('button', { name: 'Give clue' })).toBeInViewport({ ratio: 1 })
+    }
     await giveClue(spymaster)
     await expect(guesser.locator('#turn-headline')).toHaveText('ZZYZX 2')
     await guesser.locator('#new-clue').click()
@@ -1065,6 +1070,14 @@ for (const [width, height] of [[320, 568], [375, 667], [844, 390], [1366, 650]])
     const tile = spymaster.locator('.tile').nth(own)
     await expect(tile.locator('.mark')).toHaveCount(1)
     const [label, word] = [await tile.locator('.links').boundingBox(), await tile.locator('.word').boundingBox()]
+    if (width > height) {
+      for (const page of [spymaster, guesser]) {
+        await page.evaluate(() => window.scrollTo(0, 0))
+        await expect(page.locator('#board')).toBeInViewport({ ratio: 1 })
+        await expect(page.locator('#turn')).toBeInViewport({ ratio: 1 })
+      }
+      await expect(guesser.getByRole('button', { name: 'End turn' })).toBeInViewport({ ratio: 1 })
+    }
     // Capitals leave some of the line above them empty.
     expect(word.y + word.height * .15).toBeGreaterThanOrEqual(label.y + label.height)
   })
@@ -1107,4 +1120,28 @@ test('a Bengali room name works however it was typed, and can be shared', async 
   await bob.getByLabel('Bengali').check()
   await ann.getByRole('button', { name: 'Settings' }).click()
   await expect(ann.getByLabel('Bengali')).toBeChecked()
+})
+
+test('a team can continue without a teammate who has gone quiet', async ({ browser }) => {
+  const server = createServer({ ...loadSettings({}), skipDelay: 1 }, { log() {} })
+  await new Promise(resolve => server.httpServer.listen(0, resolve))
+  try {
+    const { spymaster, guesser, addGuesser, active, find } = await setUpGame({ browser }, { url: `http://localhost:${server.httpServer.address().port}/` })
+    const second = await addGuesser('Dora')
+    await giveClue(spymaster)
+    for (const page of [guesser, second]) await expect(page.locator('#new-clue')).toBeHidden()
+    const [own] = await find(active)
+    await guesser.locator('.tile').nth(own).click()
+    await expect(guesser.locator('#turn-detail')).toContainText('waiting for Dora')
+    await guesser.getByRole('button', { name: 'Continue without Dora' }).click()
+    await expect(second.locator('#skip')).toBeHidden()
+    await expect(second.locator('#turn-detail')).toContainText('continues without you')
+    await expect(guesser.locator('#teams')).toContainText('sitting out')
+    await expect(guesser.locator('.tile').nth(own)).toBeFocused()
+    await expect(guesser.locator('.tile.flipped')).toHaveCount(0)
+    await guesser.keyboard.press('Enter')
+    await expect(guesser.locator('.tile').nth(own)).toHaveClass(/flipped/)
+  } finally {
+    await server.close()
+  }
 })
