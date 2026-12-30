@@ -11,7 +11,7 @@ const UNCOVERED_AFTER = 385   // when a card that is turning shows its other sid
 const WAVE_STEP = 45
 
 // How long it takes until everyone has seen what a guess did, in milliseconds.
-export const REVEAL_TIME = { agents: 1300, assassin: 2600 }
+export const REVEAL_TIME = { agents: 1300, turns: 1300, assassin: 2600 }
 
 const range = count => Array.from({ length: count }, (_, i) => i)
 const between = (low, high) => low + Math.random() * (high - low)
@@ -36,7 +36,7 @@ export function revealRest(cards, reason) {
   cards.forEach((card, i) => turn(card, REVEAL_TIME[reason] - 400 + i * WAVE_STEP))
 }
 
-// Ribbons for the red team, dots for the blue one, like their patterns.
+// Ribbons for the red team, dots for the blue one, like their patterns. Gold sparkles.
 function burst(element, team, delay) {
   const { left, top, width, height } = element.getBoundingClientRect()
   for (const i of range(16)) {
@@ -73,6 +73,11 @@ function fly(particle, x, y, keyframes, timing) {
   $('#effects').append(particle)
   const animation = particle.animate(keyframes, { fill: 'both', ...timing })
   animation.onfinish = animation.oncancel = () => particle.remove()
+}
+
+// For a guess that was wrong for one player, but stays in the game for the other.
+export function shakeCard(card) {
+  if (!motionReduced()) shake(card, 0)
 }
 
 function shake(element, delay) {

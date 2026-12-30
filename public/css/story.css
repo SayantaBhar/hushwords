@@ -1,7 +1,8 @@
 /* The short story and the illustrated rules in "How to play". */
 
 #help { width: min(42rem, 100% - 2rem); }
-#story { margin-top: .25rem; }
+#help-kind { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin: .25rem 0 .75rem; }
+#help-kind [aria-pressed="true"] { background: var(--card); border-color: var(--card); color: var(--ink); }
 #story-stage {
   position: relative;
   display: grid;
@@ -39,9 +40,12 @@ button.mini-card { outline: 3px solid var(--focus); outline-offset: 1px; cursor:
 .mini-card:is([data-type="red"], [data-type="blue"]) { --pattern: rgb(255 255 255 / .4); background-color: var(--light); color: color-mix(in srgb, var(--deep) 60%, #000); }
 .mini-card[data-type="death"] { background-color: #3d3a41; color: #fff; }
 .mini-card.flipped:is([data-type="red"], [data-type="blue"]) { --pattern: rgb(255 255 255 / .16); background-color: var(--deep); color: #fff; }
+.mini-card[data-type="gold"] { --pattern: rgb(255 255 255 / .45); background-color: var(--light); color: #4a3600; }
+.mini-card.flipped[data-type="gold"] { --pattern: rgb(255 255 255 / .3); background-color: var(--deep); color: var(--ink); }
 .mini-card.flipped[data-type="neutral"] { background-color: var(--neutral); color: #46372c; }
 .mini-card.flipped[data-type="death"] { place-items: start center; padding-top: .2rem; background-color: #000; font-size: .6875rem; }
 .mini-card .character { position: absolute; bottom: -.25rem; width: 2.75rem; }
+.mini-card .miss { position: absolute; top: .25rem; right: .25rem; }
 .mini-card.glowing { box-shadow: 0 0 0 3px var(--focus), 0 0 18px var(--focus); }
 .mini-card.picked .mini-word { translate: 0 .4rem; }
 .mini-hint { position: absolute; inset: 0 0 auto; background: var(--focus); color: var(--ink); font-size: .6875rem; line-height: 1.4; }

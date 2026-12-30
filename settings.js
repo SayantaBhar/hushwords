@@ -23,6 +23,7 @@ module.exports = {
   restartWarningMinute: 20,
 
   // Default room settings
+  kind: "teams", // or "pair", for two players who win or lose together
   difficulty: "normal",
   mode: "casual",
   consensus: "single",

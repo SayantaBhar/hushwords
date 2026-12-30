@@ -593,6 +593,185 @@ test('the board can be played with the keyboard', async ({ browser }) => {
   await expect(guesser.locator('.tile').nth(6)).toHaveClass(/flipped/)
 })
 
+// Wrong for this player, but still in the game for the other.
+const miss = async (page, index) => {
+  await page.locator('.tile').nth(index).click()
+  await expect(page.locator('.tile').nth(index)).toHaveClass(/confirmable/)
+  await page.waitForTimeout(450)
+  await page.locator('.tile').nth(index).click()
+  await expect(page.locator('.tile').nth(index).locator('.miss')).toHaveCount(1)
+}
+const endTurn = async page => {
+  await page.getByRole('button', { name: 'End turn' }).click()
+  await expect(page.getByRole('button', { name: 'Tap again to end turn' })).toBeVisible()
+  await page.waitForTimeout(450)
+  await page.getByRole('button', { name: 'Tap again to end turn' }).click()
+}
+
+// Starts a room for two. A card's place on both keys is needed to know what it
+// will turn out to be, so find(giverType, guesserType) reads both pages.
+async function setUpPair({ browser }, contextOptions = {}) {
+  const errors = []
+  const open = async url => {
+    const page = await (await browser.newContext(contextOptions)).newPage()
+    page.on('pageerror', e => errors.push(e.message))
+    page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
+    await page.addInitScript(() => localStorage.setItem('hushwords.introduced', 'true'))
+    await page.goto(url)
+    return page
+  }
+  const ann = await open('/')
+  await ann.getByLabel('Room name').fill(`Two ${Math.random().toString(36).slice(2, 7)}`)
+  await join(ann, 'Ann', 'Create two-player room')
+  await expect(ann.locator('#lobby-status')).toContainText('Waiting for your partner')
+  await expect(ann.getByRole('button', { name: 'Start game' })).toBeDisabled()
+  const bob = await open(ann.url())
+  await join(bob, 'Bob', 'Join room')
+  await expect(ann.locator('#lobby-status')).toContainText('You win or lose together')
+  await expect(ann.getByRole('button', { name: 'Become spymaster' })).toBeHidden()
+  await start(ann)
+  await expect(ann.locator('#turn-headline')).toHaveText(/clue/)
+  const players = async () => await ann.locator('#clue-form').isVisible() ? [ann, bob] : [bob, ann]
+  const types = page => page.locator('.tile').evaluateAll(tiles => tiles.map(tile => tile.classList.contains('flipped') ? null : tile.dataset.type))
+  const find = async (giver, guesser, giverType, guesserType) => {
+    const [first, second] = [await types(giver), await types(guesser)]
+    return first.findIndex((type, i) => type === giverType && (!guesserType || second[i] === guesserType))
+  }
+  return { ann, bob, open, players, find, errors }
+}
+
+test('two players win or lose together', async ({ browser }) => {
+  const { ann, open, players, find, errors } = await setUpPair({ browser })
+  const [giver, guesser] = await players()
+  const watcher = await open(ann.url())
+  await join(watcher, 'Cleo', 'Join room')
+  await expect(watcher.locator('.tile[data-type]')).toHaveCount(0)
+  await expect(watcher.getByRole('button', { name: 'Play here' })).toHaveCount(0)
+
+  const gold = await find(giver, guesser, 'gold', 'neutral')
+  const wrong = await find(giver, guesser, 'neutral', 'gold')
+  const death = await find(giver, guesser, 'gold', 'death')
+  await giver.locator('.tile').nth(gold).click()
+  await expect(giver.getByLabel('Number')).toHaveValue('1')
+  await giveClue(giver, 'zzyzx', '2')
+  await expect(guesser.locator('#new-clue-title')).toHaveText(/^Clue from (Ann|Bob)$/)
+  await expect(guesser.locator('#new-clue')).toBeHidden()
+  await expect(guesser.locator('.links').nth(gold)).toBeEmpty()
+
+  await guesser.locator('.tile').nth(gold).click()
+  await expect(guesser.locator('#turn-detail')).toContainText('again to flip it')
+  await expect(giver.locator('.tile').nth(gold).locator('.mark')).toHaveCount(1)
+  await guesser.waitForTimeout(450)
+  await guesser.locator('.tile').nth(gold).click()
+  await expect(guesser.locator('#remaining-red')).toHaveText('13to find')
+  await expect(guesser.locator('.tile').nth(gold)).toHaveClass(/flipped/)
+  await expect(guesser.locator('#turn-detail')).toHaveText('1 word found. Go on, or end the turn.')
+  await flip(guesser, death)
+  await expect(guesser.locator('#remaining-red')).toHaveText('12to find')
+  await miss(guesser, wrong)
+  for (const page of [giver, guesser, watcher]) {
+    await expect(page.locator('#remaining-blue')).toHaveText('8turns')
+    await expect(page.locator('.tile').nth(wrong).locator('.miss')).toHaveCount(1)
+  }
+
+  // The other way around now, for the same word.
+  await giveClue(guesser, 'xyzzy', '1')
+  await expect(giver.locator('#new-clue')).toBeHidden()
+  await flip(giver, wrong)
+  await expect(giver.locator('#remaining-red')).toHaveText('11to find')
+  await endTurn(giver)
+  await giveClue(giver, 'plugh', '1')
+  await expect(guesser.locator('#new-clue')).toBeHidden()
+  await flip(guesser, await find(giver, guesser, 'death'))
+  for (const page of [giver, guesser, watcher]) {
+    await expect(page.locator('#turn-headline')).toHaveText('The assassin!')
+    await expect(page.locator('#pair-score')).toHaveText('Together: 0 wins, 1 loss')
+    await expect(page.locator('.tile[data-type]')).toHaveCount(25)
+    await expect(page.locator('#recap-turn')).toContainText('walked into the assassin')
+    await expect(page.locator('#recap .character')).toHaveCount(2)
+  }
+  await expect(watcher.locator('#log-list li')).toHaveCount(3)
+
+  await expect(giver.locator('#new-clue-text')).toHaveText('The assassin!')
+  await giver.locator('#new-clue').click()
+  await giver.getByRole('button', { name: 'New game' }).click()
+  await start(guesser)
+  await expect(guesser.locator('#remaining-red')).toHaveText('14to find')
+  await expect(guesser.locator('.tile .miss')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('a room can change between teams and two players', async ({ browser }) => {
+  const { ann, bob, players, errors } = await setUpPair({ browser })
+  await ann.getByRole('button', { name: 'New game' }).click()
+  await ann.locator('#message-ok').click()
+  await expect(ann.locator('#pregame')).toBeVisible()
+  await expect(ann.locator('#lobby-kind')).toHaveText('Two players together')
+  await ann.getByRole('button', { name: 'Settings' }).click()
+  await expect(ann.getByLabel(/The whole team must pick/)).toBeHidden()
+  await ann.getByLabel(/Two teams/).check()
+  await expect(bob.getByRole('button', { name: 'Become spymaster' })).toBeVisible()
+  await expect(ann.getByLabel(/The whole team must pick/)).toBeVisible()
+  await expect(bob.locator('#lobby-kind')).toHaveText('Two teams')
+  await ann.getByLabel(/Two players/).check()
+  await expect(bob.getByRole('button', { name: 'Become spymaster' })).toBeHidden()
+  await ann.getByRole('button', { name: 'Done' }).click()
+  await start(bob)
+  await expect(ann.locator('#remaining-red')).toHaveText('14to find')
+
+  const [giver] = await players()
+  await giveClue(giver)
+  await expect(bob.locator('#turn-headline')).toHaveText('ZZYZX 2')
+  await expect(ann.locator('#new-clue')).toBeHidden()
+  await ann.getByRole('button', { name: 'Settings' }).click()
+  await expect(ann.getByLabel('Turn timer')).toBeVisible()
+  await expect(ann.getByLabel(/Two teams/)).toBeHidden()
+  expect(errors).toEqual([])
+})
+
+for (const [device, viewport] of Object.entries({ phone: { width: 360, height: 740 }, laptop: { width: 1280, height: 720 } })) {
+  test(`a game for two is accessible and fits on a ${device}`, async ({ browser }) => {
+    test.slow()
+    const check = async page => {
+      const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+      expect(violations.map(({ id, nodes }) => [id, nodes.map(node => [node.html, node.failureSummary])])).toEqual([])
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width)
+    }
+    const { players, find } = await setUpPair({ browser }, { viewport, reducedMotion: 'reduce' })
+    const [giver, guesser] = await players()
+    await expect(giver.getByRole('button', { name: 'Give clue' })).toBeInViewport({ ratio: 1 })
+    const [gold, wrong] = [await find(giver, guesser, 'gold'), await find(giver, guesser, 'neutral')]
+    await giver.locator('.tile').nth(gold).click()
+    await check(giver)
+    await giver.getByRole('button', { name: /^(How to play|Help)$/ }).click()
+    await expect(giver.locator('#story-title')).toHaveText('You win or lose together')
+    await giver.getByText('All the rules').click()
+    await check(giver)
+    await giver.keyboard.press('Escape')
+    await giveClue(giver)
+    await guesser.locator('#new-clue').click()
+    await expect(guesser.getByRole('button', { name: 'End turn' })).toBeInViewport({ ratio: 1 })
+    await flip(guesser, gold)
+    await check(guesser)
+    await miss(guesser, wrong)
+    await check(guesser)
+    await giveClue(guesser)
+    await giver.locator('#new-clue').click()
+    await endTurn(giver)
+    await giveClue(giver)
+    await guesser.locator('#new-clue').click()
+    await expect(guesser.locator('.tile.missed')).toHaveCount(1)
+    await check(guesser)
+    await flip(guesser, await find(giver, guesser, 'death'))
+    await expect(guesser.locator('#turn-headline')).toHaveText('The assassin!')
+    await guesser.locator('#new-clue').click()
+    await check(guesser)
+    await guesser.getByRole('button', { name: 'New game' }).click()
+    await expect(guesser.getByRole('button', { name: 'Start game' })).toBeInViewport({ ratio: 1 })
+    await check(guesser)
+  })
+}
+
 for (const [device, viewport] of Object.entries({ phone: { width: 360, height: 740 }, laptop: { width: 1280, height: 720 } })) {
   test(`every screen is accessible and fits on a ${device}`, async ({ browser }) => {
     test.slow()
@@ -698,6 +877,18 @@ test('newcomers are shown how to play once, and can try it out', async ({ browse
 
   await page.getByText('All the rules').click()
   await expect(page.locator('#rules')).toContainText('belongs to neither team')
+  await expect(page.locator('#rules')).not.toContainText('14 gold words', { useInnerText: true })
+
+  await page.getByRole('button', { name: 'Two players' }).click()
+  await expect(page.locator('#story-place')).toHaveText('1 of 7')
+  await expect(page.locator('#rules')).toContainText('14 gold words', { useInnerText: true })
+  await expect(page.locator('#rules')).not.toContainText('spymaster', { useInnerText: true })
+  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Next' }).click()
+  await page.getByRole('button', { name: 'WAVE' }).click()
+  await page.getByRole('button', { name: 'WAVE' }).click()
+  await expect(page.locator('#story-text')).toContainText('Gold!')
+  await page.getByRole('button', { name: 'Next' }).click()
+  await expect(page.locator('#story-board .miss')).toHaveCount(1)
 
   await page.getByRole('button', { name: 'Skip' }).click()
   await page.reload()

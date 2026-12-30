@@ -1,11 +1,12 @@
 # Hushwords
 
-A word-guessing party game for two teams, played in the browser. It is based on
+A word-guessing party game for two teams or two players, played in the browser. It is based on
 the board game [Codenames](https://czechgames.com/en/codenames/). One person
 creates a room and shares the invite link. Everyone plays on their own phone or
 computer.
 
 - Two teams of any size, plus observers
+- Or just two players, who win or lose together
 - A lobby before every game, to choose teams and spymasters
 - Tap a card to suggest it and again to confirm, or let the whole team agree
 - A fox and a penguin as the spymasters, and a short playable "How to play"
@@ -77,6 +78,7 @@ playing.
 | File                                       | What it does                                              |
 | ------------------------------------------ | --------------------------------------------------------- |
 | [`server/game.js`](server/game.js)         | The rules of one game                                     |
+| [`server/pair-game.js`](server/pair-game.js) | The rules of a game for two players                      |
 | [`server/room.js`](server/room.js)         | Players, permissions, room settings and the timer         |
 | [`server/server.js`](server/server.js)     | HTTP, Socket.IO messages, sessions and idle players       |
 | [`server/keeper.js`](server/keeper.js)     | Saves games, and hands them over to a new server          |

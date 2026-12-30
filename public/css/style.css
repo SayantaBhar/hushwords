@@ -26,6 +26,8 @@ is set by render.js in the --red-* and --blue-* variables.
 [data-team="red"], [data-type="red"] { --deep: var(--red-deep); --light: var(--red-light); }
 [data-team="blue"], [data-type="blue"] { --deep: var(--blue-deep); --light: var(--blue-light); }
 
+[data-team="gold"], [data-type="gold"] { --deep: #f2b705; --light: #ffe594; }
+
 .patterned { --pattern: rgb(255 255 255 / .13); --scale: 1; }
 
 .patterned:is([data-team="red"], [data-type="red"]), body[data-team="red"] {
@@ -42,6 +44,11 @@ is set by render.js in the --red-* and --blue-* variables.
     radial-gradient(var(--pattern) 15%, transparent 16%);
   background-position: 0 0, calc(15px * var(--scale)) calc(15px * var(--scale));
   background-size: calc(30px * var(--scale)) calc(30px * var(--scale));
+}
+
+/* The words that two players are looking for together. */
+.patterned[data-type="gold"] {
+  background-image: repeating-linear-gradient(135deg, var(--pattern) 0 calc(5px * var(--scale)), transparent 0 calc(14px * var(--scale)));
 }
 
 /* Basics */
@@ -150,6 +157,7 @@ body:not([data-view="lobby"]) #lobby, body:not([data-view="game"]) #game { displ
 .lobby-card input[aria-invalid="true"] { border-color: #b32728; }
 .lobby-card .buttons { margin-top: 1rem; }
 .lobby-card .button { flex: 1; background: transparent; color: var(--ink); border-color: var(--ink); }
+.lobby-card .button.wide { flex-basis: 100%; }
 .lobby-card .button:hover { background: #e3eaec; }
 .lobby-card .button.primary { background: var(--ink); color: var(--card); }
 .lobby-card .button.primary:hover { background: #504c50; }
@@ -224,8 +232,8 @@ body:not([data-view="lobby"]) #lobby, body:not([data-view="game"]) #game { displ
 }
 #turn .side[data-team="blue"] { clip-path: inset(0 0 0 6rem); }
 #turn[data-turn="red"] .side[data-team="blue"] { clip-path: inset(0 0 0 calc(100% - 6rem)); }
-#turn.over[data-turn="red"] .side[data-team="blue"] { clip-path: inset(0 0 0 100%); }
-#turn.over[data-turn="blue"] .side[data-team="blue"] { clip-path: inset(0); }
+#turn.whole[data-turn="red"] .side[data-team="blue"] { clip-path: inset(0 0 0 100%); }
+#turn.whole[data-turn="blue"] .side[data-team="blue"] { clip-path: inset(0); }
 
 #turn-text { padding: .5rem; }
 #turn-headline { font-size: 2.5rem; font-weight: 700; line-height: 1.1; overflow-wrap: anywhere; }
@@ -292,11 +300,13 @@ body:not([data-view="lobby"]) #lobby, body:not([data-view="game"]) #game { displ
   line-height: 1.1;
 }
 .tile .cover:is([data-type="red"], [data-type="blue"]) { background: var(--light); color: color-mix(in srgb, var(--deep) 60%, #000); }
+.tile .cover[data-type="gold"] { background: var(--light); color: #4a3600; }
 .tile .cover[data-type="death"] { background: #5b575b; color: #fff; }
 
 .tile .confirm { display: none; position: absolute; inset: 0 0 auto; background: var(--focus); color: var(--ink); font-size: .8125rem; font-weight: 600; line-height: 1.4; }
 .tile.confirmable { box-shadow: 0 0 0 4px var(--focus); }
 .tile.confirmable .confirm { display: block; }
+.tile.confirmable .misses { display: none; }
 .tile.confirmable:has(.mark) .word { translate: 0; }
 
 /* Touch screens would leave the last card that was tapped highlighted. */
@@ -316,6 +326,36 @@ body:not([data-view="lobby"]) #lobby, body:not([data-view="game"]) #game { displ
   color: #fff;
 }
 
+.tile[data-type="gold"] { --pattern: rgb(255 255 255 / .45); background-color: var(--light); color: #4a3600; }
+
+/* What is on your own key doesn't matter for the clue you are guessing. */
+.guessing .tile:not(.flipped)[data-type] { background: var(--card); color: var(--ink); }
+.guessing .tile:not(.flipped):is([data-type="gold"], [data-type="death"])::before {
+  content: '';
+  position: absolute;
+  top: .4rem;
+  left: .4rem;
+  width: .6rem;
+  height: .6rem;
+  border-radius: 50%;
+  background: #000;
+}
+.guessing .tile:not(.flipped)[data-type="gold"]::before { background: var(--deep); }
+.tile.missed .word { opacity: .6; }
+.tile .misses { position: absolute; top: .3rem; right: .3rem; display: flex; gap: .15rem; }
+.miss {
+  display: grid;
+  place-items: center;
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 50%;
+  background: var(--deep);
+  color: #fff;
+  font-size: .75rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
 .tile.flipped { box-shadow: none; }
 .tile.flipped:is([data-type="red"], [data-type="blue"]), .chip:is([data-type="red"], [data-type="blue"]) {
   --pattern: rgb(255 255 255 / .16);
@@ -323,6 +363,7 @@ body:not([data-view="lobby"]) #lobby, body:not([data-view="game"]) #game { displ
   color: #fff;
 }
 .tile.flipped[data-type="neutral"], .chip[data-type="neutral"] { background-color: var(--neutral); color: #46372c; }
+.tile.flipped[data-type="gold"], .chip[data-type="gold"] { --pattern: rgb(255 255 255 / .3); background-color: var(--deep); color: var(--ink); }
 .tile.flipped[data-type="death"], .chip[data-type="death"] { background: #000; color: #fff; }
 
 /* Spymasters need to see what is left to find. */
@@ -343,6 +384,7 @@ body:not([data-view="lobby"]) #lobby, body:not([data-view="game"]) #game { displ
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.tile[data-type="gold"] .links { color: var(--ink); }
 .tile .links:empty { display: none; }
 
 .tile .marks { position: absolute; inset: auto .25rem .35rem; display: flex; justify-content: flex-end; gap: .15rem; }
@@ -358,6 +400,7 @@ body:not([data-view="lobby"]) #lobby, body:not([data-view="game"]) #game { displ
   .turned .assassin .eyes.open { animation: wake .5s calc(var(--delay, 0s) + 1.2s) backwards ease-out; }
   .dealing .tile:not(.flipped, .turned) { animation: deal .3s calc(var(--i) * 22ms) backwards ease-out; }
   .tile.confirmable { animation: nudge 1.4s ease-in-out infinite; }
+  .miss { animation: pop .3s backwards cubic-bezier(.2, 1.5, .4, 1); }
   .mark { animation: pop .35s backwards cubic-bezier(.2, 1.5, .4, 1); }
   #timer.urgent #timer-text { animation: hurry .5s ease-in-out infinite alternate; }
   #recap { animation: appear .4s 1.3s backwards; }
@@ -416,6 +459,7 @@ body:not([data-view="lobby"]) #lobby, body:not([data-view="game"]) #game { displ
 .team .button { margin: 0 .5rem .5rem; padding-inline: .25rem; }
 .player-note { display: block; color: var(--light); font-size: .875rem; }
 .offline { opacity: .65; }
+#pair-score { grid-column: 1 / -1; font-weight: 500; }
 #observers { grid-column: 1 / -1; color: var(--muted); }
 #observers ul { display: flex; flex-wrap: wrap; gap: 0 1rem; }
 #teams > .buttons { grid-column: 1 / -1; }
@@ -555,6 +599,7 @@ fieldset:disabled :is(label, legend, select, textarea) { opacity: .6; }
 .particle.light { background: var(--light); }
 .particle[data-team="red"] { width: .45rem; height: 1.4rem; border-radius: .5rem .1rem; }
 .particle[data-team="blue"] { width: .8rem; height: .8rem; border-radius: 50%; }
+.particle[data-team="gold"] { width: .9rem; height: .9rem; clip-path: polygon(50% 0, 63% 36%, 100% 50%, 63% 64%, 50% 100%, 37% 64%, 0 50%, 37% 36%); }
 .darkness { position: absolute; inset: 0; background: radial-gradient(circle at var(--x) var(--y), transparent var(--size), rgb(8 7 9 / .88) calc(var(--size) * 1.6)); }
 
 #new-clue-card {

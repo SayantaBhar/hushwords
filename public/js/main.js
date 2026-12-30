@@ -11,8 +11,10 @@ import { forgetPlayers, setUpHost } from './players.js'
 import { introduce, setUpStory } from './story.js'
 import { setUpTips } from './tips.js'
 import {
-  buildBoard, clueText, describeTurn, forgetTextWidths, isMyTurnToClue, outcomeOf, render, renderTimer, teamName,
+  buildBoard, describeTurn, forgetTextWidths, isMyTurnToClue, outcomeOf, render, renderTimer, teamName,
 } from './render.js'
+import { actingTeam, isPair, pairMood, partnerName } from './pair.js'
+import { clueText } from './text.js'
 
 const NICKNAME_KEY = 'hushwords.nickname'
 const BROWSER_KEY = 'hushwords.browser'
@@ -253,7 +255,8 @@ $('#join-form').addEventListener('submit', async e => {
   }
   deviceStorage.set(NICKNAME_KEY, credentials.nickname)
   if (!socket.connected) return showJoinError({ msg: "Can't reach the server. Check your connection and try again." })
-  const reply = await enterRoom(e.submitter?.value || 'joinRoom', credentials)
+  const { value: event = 'joinRoom', dataset } = e.submitter ?? {}
+  const reply = await enterRoom(event, { ...credentials, kind: dataset?.kind })
   if (state) return
   showJoinError({ msg: reply.msg || (reply.noReply ? 'The server is slow to answer. Try again.' : ''), field: reply.field })
 })
@@ -299,21 +302,24 @@ socket.on('gameState', next => {
   else hideNews()
 })
 
-let winnerTimeout = null
+let endingTimeout = null
 
 function hideNews() {
-  clearTimeout(winnerTimeout)
+  clearTimeout(endingTimeout)
   hideNewClue()
   clearEffects()
 }
 
 // Once everyone has seen the last card.
-function showWinner({ game }, { status, headline }) {
-  const cast = [[SPYMASTERS[game.winner], { mood: 'happy', pose: 'dance' }]]
-  winnerTimeout = setTimeout(() => {
-    play('win')
-    showNewClue({ team: game.winner, title: status, text: headline, cast })
-    if (!document.hidden) celebrate(game.winner)
+function showEnding(state, { status, headline }) {
+  const { game } = state
+  const cast = isPair(state) ? Object.values(SPYMASTERS).map(name => [name, pairMood(game)])
+    : [[SPYMASTERS[game.winner], { mood: 'happy', pose: 'dance' }]]
+  const won = game.winner || (game.won && 'gold')
+  endingTimeout = setTimeout(() => {
+    if (won) play('win')
+    showNewClue({ team: isPair(state) ? actingTeam(state) : game.winner, title: status, text: headline, cast })
+    if (won && !document.hidden) celebrate(won)
   }, motionReduced() ? 0 : REVEAL_TIME[game.endReason])
 }
 
@@ -323,7 +329,7 @@ function announceChanges(next, previous) {
   const flipped = next.game.id === previous.game.id
     ? next.game.log.slice(previous.game.log.length).filter(entry => entry.event === 'flip') : []
   const results = flipped.map(({ word, type }) =>
-    `${word}: ${{ neutral: 'bystander', death: 'assassin' }[type] || `${next.teams[type].name} agent`}.`)
+    `${word}: ${{ neutral: 'bystander', death: 'assassin', gold: 'gold' }[type] || `${next.teams[type].name} agent`}.`)
   if (headline !== before.headline || status !== before.status) results.push(`${status}: ${headline}. ${detail}`)
   if (results.length > 0) announce(results.join(' '))
 
@@ -331,7 +337,7 @@ function announceChanges(next, previous) {
   // We may have missed a change of turns, if we lost the connection in between.
   const sameTurn = previous.game.id === game.id && previous.game.turnNumber === game.turnNumber
   const isNewClue = game.clue && !game.over && !(sameTurn && previous.game.clue)
-  const newClueTitle = `New clue for ${teamName(next, game.turn)}`
+  const newClueTitle = isPair(next) ? `Clue from ${partnerName(next, game.turn)}` : `New clue for ${teamName(next, game.turn)}`
   if (isNewClue) {
     const cast = [[SPYMASTERS[game.turn], { mood: 'happy' }]]
     showNewClue({ team: game.turn, title: newClueTitle, text: clueText(game.clue), cast })
@@ -340,7 +346,7 @@ function announceChanges(next, previous) {
     hideNews()
   } else if (game.over && !previous.game.over) {
     hideNewClue()
-    showWinner(next, { status, headline })
+    showEnding(next, { status, headline })
   } else if (!game.clue) {
     hideNewClue()
   }
@@ -472,6 +478,7 @@ $('#timer-length').addEventListener('change', async e => {
   await send('setTimer', { seconds: Number(value) })
   changeSetting('switchMode', { mode: 'timed' })
 })
+$('#kind').addEventListener('change', e => changeSetting('switchKind', { kind: e.target.value }))
 $('#consensus').addEventListener('change', e => changeSetting('switchConsensus', { consensus: e.target.value }))
 $('#difficulty').addEventListener('change', e => changeSetting('switchDifficulty', { difficulty: e.target.value }))
 $('#pack-list').addEventListener('change', e => changeSetting('changeCards', { pack: e.target.value }))
@@ -480,7 +487,7 @@ $('#colors').addEventListener('click', e => {
   if (swatch) send('colorChange', { team: swatch.parentElement.dataset.team, name: swatch.value })
 })
 $('#reset-score').addEventListener('click', async () => {
-  if (await showMessage('Reset wins to 0–0?', { ok: 'Reset', cancel: 'Cancel' })) send('resetScoreboard')
+  if (await showMessage('Reset all wins and losses?', { ok: 'Reset', cancel: 'Cancel' })) send('resetScoreboard')
 })
 
 async function saveCustomWords() {
@@ -502,7 +509,7 @@ setUpDialogs()
 setUpNotifications()
 setUpSounds()
 setUpInvite()
-setUpStory()
+setUpStory(() => state?.room.kind ?? 'teams')
 setUpTips(() => { if (state) render(state, state) })
 setUpHost({
   getState: () => state,

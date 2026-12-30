@@ -7,7 +7,9 @@ const isAgent = type => type === 'red' || type === 'blue'
 export function turnsOf(log) {
   const turns = []
   log.forEach(entry => {
-    if (turns.at(-1)?.team !== entry.team) turns.push({ team: entry.team, clue: null, flips: [], end: null })
+    // One of two players can have several turns in a row.
+    const last = turns.at(-1)
+    if (last?.team !== entry.team || last.end || (entry.event === 'clue' && last.clue)) turns.push({ team: entry.team, clue: null, flips: [], end: null })
     const turn = turns.at(-1)
     if (entry.event === 'clue') turn.clue = entry
     if (entry.event === 'flip') turn.flips.push(entry)
@@ -21,7 +23,7 @@ export function turnsOf(log) {
 export function bestClue(turns) {
   let best = null
   for (const { team, clue, flips } of turns) {
-    const found = flips.filter(({ type }) => type === team).length
+    const found = flips.filter(({ type }) => type === team || type === 'gold').length
     if (clue && found >= 2 && found > (best?.found ?? 0)) best = { team, clue: clue.clue, by: clue.playerName, found }
   }
   return best

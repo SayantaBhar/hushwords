@@ -1,7 +1,8 @@
 import { $, el, openDialog } from './ui.js'
+import { actingTeam, isPair, partner } from './pair.js'
+import { capitalize } from './text.js'
 
 const TEAMS = ['red', 'blue']
-const capitalize = text => text.charAt(0).toUpperCase() + text.slice(1)
 
 // Items stay in the page, so that updates don't interrupt a click.
 const items = new Map()    // player id -> their item in a list
@@ -23,6 +24,7 @@ function describePlayer(state, player) {
   if (room.inLobby) return ''
   if (player.proposal === 'end') return 'end turn?'
   if (player.proposal !== null) return `${game.board[player.proposal].word}?`
+  if (isPair(state) && !game.over && player.team === actingTeam(state)) return game.clue ? 'guessing' : 'thinking'
   return ''
 }
 
@@ -58,6 +60,7 @@ export function renderLobby(state) {
   const { you, room, players, packs, teams } = state
   document.body.classList.toggle('in-lobby', room.inLobby)
   if (!room.inLobby) return
+  const pair = isPair(state)
   const missing = TEAMS.filter(team => !players.some(player => player.team === team && player.role === 'spymaster'))
   const names = missing.map(team => teams[team].name).join(' and ')
   const host = players.find(player => player.id === room.hostId)
@@ -65,6 +68,16 @@ export function renderLobby(state) {
     ? `${capitalize(names)} still ${missing.length > 1 ? 'need' : 'needs'} a spymaster. Someone can also take the role after the start.`
     : 'Both teams have a spymaster. Ready when you are!'
   $('#start').disabled = !you.canChangeRoom
+  $('#pregame-title').textContent = pair ? 'Just the two of you' : 'Choose your side'
+  $('#lobby-kind').textContent = pair ? 'Two players together' : 'Two teams'
+  document.querySelectorAll('#pregame .teams-only').forEach(row => { row.hidden = pair })
+  if (pair) {
+    const waiting = TEAMS.some(team => !partner(state, team))
+    $('#lobby-status').textContent = !waiting ? 'You win or lose together. Ready when you are!'
+      : you.team === 'observers' ? 'Waiting for players. You can take an empty place.'
+        : 'Waiting for your partner. Tap Invite to send them the link.'
+    $('#start').disabled = !you.canChangeRoom || waiting
+  }
   $('#start-note').textContent = you.canChangeRoom ? ''
     : room.hostOnly && host ? `${host.nickname} will start the game.` : 'Join a team to start the game.'
   const minutes = room.timerSeconds / 60

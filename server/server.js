@@ -3,7 +3,7 @@ const http = require('http')
 const path = require('path')
 const express = require('express')
 const { Server } = require('socket.io')
-const { Room, ROOM_OPTIONS } = require('./room.js')
+const { Room, ROOM_OPTIONS, PRIVATE } = require('./room.js')
 const { loadCardPacks } = require('./words.js')
 const { BOARD_SIZE } = require('./game.js')
 const { createKeeper } = require('./keeper.js')
@@ -329,8 +329,9 @@ function createServer(settings, { log = console.log, store = null } = {}) {
         player.afkWarned = false
         const result = handler(room, player, data)
         if (typeof result === 'string') return { ok: false, msg: result }
-        if (result) sendUpdate(session)
-        return { ok: result }
+        if (result === PRIVATE) sendState(session)
+        else if (result) sendUpdate(session)
+        return { ok: !!result }
       })
     }
 
@@ -360,7 +361,8 @@ function createServer(settings, { log = console.log, store = null } = {}) {
         closeRoom(deserted)
       }
       if (socket.data.session) leaveRoom(socket.data.session, 'LEFT')
-      const room = new Room(roomName, password, settings, cardPacks)
+      const kind = ROOM_OPTIONS.kind.includes(data.kind) ? data.kind : settings.kind
+      const room = new Room(roomName, password, settings, cardPacks, { kind })
       rooms.set(roomName.toLowerCase(), room)
       const session = newSession(socket, room, room.addPlayer(nickname, browserId))
       logPlayer(session, 'CREATED')
@@ -442,6 +444,7 @@ function createServer(settings, { log = console.log, store = null } = {}) {
     onAction('becomeSpymaster', (room, player) => room.becomeSpymaster(player))
     onAction('randomizeTeams', (room, player) => room.randomizeTeams(player))
     onAction('resetScoreboard', (room, player) => room.resetScore(player))
+    onAction('switchKind', (room, player, { kind }) => room.setKind(player, kind))
     onAction('switchDifficulty', (room, player, { difficulty }) => room.setDifficulty(player, difficulty))
     onAction('switchMode', (room, player, { mode }) => room.setMode(player, mode))
     onAction('switchConsensus', (room, player, { consensus }) => room.setConsensus(player, consensus))
@@ -459,9 +462,7 @@ function createServer(settings, { log = console.log, store = null } = {}) {
     onAction('start', (room, player, { gameId }) => room.start(player, gameId))
     onAction('declareClue', (room, player, { word, count }) => room.declareClue(player, word, count))
     onAction('endTurn', (room, player, { gameId, turnNumber }) => room.endTurn(player, gameId, turnNumber))
-    onAction('clickTile', (room, player, { index, gameId, turnNumber }) => room.clickTile(player, index, gameId, turnNumber),
-      // Don't even hint to other players that the spymaster is choosing words.
-      session => session.player.role === 'spymaster' ? sendState(session) : updateRoom(session))
+    onAction('clickTile', (room, player, { index, gameId, turnNumber }) => room.clickTile(player, index, gameId, turnNumber))
   })
 
   // Housekeeping

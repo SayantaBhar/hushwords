@@ -35,7 +35,7 @@
     <div class="half patterned" data-team="blue"></div>
     <div class="lobby-card">
       <h1>Hushwords</h1>
-      <p>Two teams, one board of words. Create a room, then share the link with your friends.</p>
+      <p>Clues, guesses and one board of words, for two teams or just two players. Create a room, then share the link.</p>
       <form id="join-form" method="post" novalidate>
         <label for="nickname">Nickname</label>
         <input id="nickname" name="nickname" maxlength="16" autocomplete="nickname" autocapitalize="words" spellcheck="false">
@@ -47,6 +47,7 @@
         <div class="buttons">
           <button class="button primary" value="joinRoom">Join room</button>
           <button class="button" value="createRoom">Create room</button>
+          <button class="button wide" value="createRoom" data-kind="pair">Create two-player room</button>
         </div>
       </form>
       <button class="link" data-opens="help">How to play</button>
@@ -77,10 +78,11 @@
         <button id="start" class="button primary">Start game</button>
         <p id="start-note" class="note"></p>
         <dl>
+          <div><dt>Game</dt><dd id="lobby-kind"></dd></div>
           <div><dt>Words</dt><dd id="lobby-words"></dd></div>
           <div><dt>Turn timer</dt><dd id="lobby-timer"></dd></div>
-          <div><dt>Flipping a card</dt><dd id="lobby-guessing"></dd></div>
-          <div><dt>Difficulty</dt><dd id="lobby-difficulty"></dd></div>
+          <div class="teams-only"><dt>Flipping a card</dt><dd id="lobby-guessing"></dd></div>
+          <div class="teams-only"><dt>Difficulty</dt><dd id="lobby-difficulty"></dd></div>
         </dl>
         <button class="button" data-opens="settings">Settings</button>
       </section>
@@ -169,6 +171,7 @@
           <button class="button small become-spymaster"></button>
           <button class="button small become-guesser">Guess instead</button>
         </div>
+        <p id="pair-score" hidden></p>
         <div id="observers"><p>Watching:</p><ul></ul></div>
         <div class="buttons">
           <button id="randomize" class="button small">Shuffle teams</button>
@@ -196,6 +199,12 @@
     </fieldset>
     <fieldset id="room-settings">
       <legend class="visually-hidden">Room settings</legend>
+
+      <fieldset class="setting" id="kind">
+        <legend>Game</legend>
+        <label><input type="radio" name="kind" value="teams"> Two teams against each other</label>
+        <label><input type="radio" name="kind" value="pair"> Two players together</label>
+      </fieldset>
 
       <div class="setting">
         <label for="timer-length">Turn timer</label>
@@ -245,7 +254,7 @@
       </fieldset>
 
       <div class="setting">
-        <button id="reset-score" class="button small" type="button">Reset wins to 0–0</button>
+        <button id="reset-score" class="button small" type="button">Reset wins</button>
       </div>
     </fieldset>
 
@@ -263,6 +272,10 @@
       <h2 id="help-title">How to play</h2>
       <button id="help-done" class="button small">Done</button>
     </form>
+    <div id="help-kind" role="group" aria-label="Which game">
+      <button type="button" class="button" value="teams" aria-pressed="true">Two teams</button>
+      <button type="button" class="button" value="pair" aria-pressed="false">Two players</button>
+    </div>
     <section id="story" aria-label="An example game">
       <div id="story-stage">
         <div id="story-fox"></div>
@@ -282,6 +295,7 @@
     </section>
     <details id="rules">
     <summary>All the rules</summary>
+    <div data-kind="teams">
     <p>Two teams race to find all of their secret agents, hidden behind the 25 words on the board.
       Each team has a spymaster, who can see where everyone is.</p>
     <h3>The spymaster gives a clue</h3>
@@ -312,6 +326,33 @@
       <li>While you wait, you can tap cards to make “helpful” suggestions 😈 to the other team.</li>
       <li>Once you've seen the key you stay spymaster until the next game.</li>
     </ul>
+    </div>
+    <div data-kind="pair" hidden>
+    <p>You're on the same side: find all <b>14 gold words in 9 turns</b>. To play this, choose “Create two-player room”, or
+      change the game in Settings before you start.</p>
+    <h3>Two keys</h3>
+    <p>You each have your own key, and only see your own. It shows the gold words your partner has to find. Some words are
+      gold on both.</p>
+    <h3>One gives a clue, the other guesses</h3>
+    <p>A clue is <b>one word and a number</b>. “Animal 3” means three of your gold words have something to do with animals.
+      It can't be a word that is still showing on the board. Then you swap for the next turn.</p>
+    <p>Tap a card twice to turn it over. Your partner's key decides what it is:</p>
+    <ul class="outcomes">
+      <li><span class="mini-card patterned flipped" data-type="gold" aria-hidden="true"></span>
+        <p><b>A gold word:</b> keep guessing for as long as you like.</p></li>
+      <li><span class="mini-card patterned" aria-hidden="true"><span class="miss" data-team="blue">✕</span></span>
+        <p><b>Any other word:</b> it gets a ✕ and the turn ends. It may still be gold on your own key.</p></li>
+      <li><span class="mini-card patterned flipped" data-type="death" aria-hidden="true"></span>
+        <p><b>An assassin:</b> you both lose on the spot. Each key has two.</p></li>
+    </ul>
+    <h3>Good to know</h3>
+    <ul>
+      <li>While you guess, small dots remind you of your own key. What is gold or deadly on yours can be something else on
+        your partner's.</li>
+      <li>When all of your gold words are found, your partner gives the rest of the clues.</li>
+      <li>Friends can join the room to watch.</li>
+    </ul>
+    </div>
     <h3>Credits</h3>
     <p>Based on the board game <a href="https://czechgames.com/en/codenames/">Codenames</a>, designed by Vlaada Chvátil and
       published by Czech Games Edition. Hushwords is a fan project, not affiliated with or endorsed by them. It grew out of

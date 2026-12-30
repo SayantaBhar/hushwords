@@ -9,23 +9,27 @@ const MAX_CLUE_LENGTH = 40
 
 const otherTeam = team => team === 'red' ? 'blue' : 'red'
 
-// The rules of a single game. Knows nothing about players' permissions,
-// rooms or the network; see room.js for those.
+// The rules of a single game between two teams. Knows nothing about players' permissions,
+// rooms or the network; see room.js for those. See pair-game.js for two players.
 class Game {
   constructor(id, words, { enforceGuessLimit = true, random = Math.random } = {}) {
     if (words.length !== BOARD_SIZE) throw new Error(`A board needs ${BOARD_SIZE} words, got ${words.length}`)
     this.id = id
+    this.kind = 'teams'
     this.enforceGuessLimit = enforceGuessLimit
     this.turn = random() < 0.5 ? 'red' : 'blue'
     this.turnNumber = 1
     this.over = false
     this.winner = null
-    this.endReason = null   // 'agents' or 'assassin'
+    this.endReason = null   // 'agents' or 'assassin', or 'turns' for two players
     this.guessesUsed = 0
     this.clue = null
     this.clueWords = []     // indexes of the tiles the spymaster is linking to the next clue
     this.log = []
+    this.deal(words, random)
+  }
 
+  deal(words, random) {
     const types = shuffle([
       'death',
       ...Array(FIRST_TEAM_TILES).fill(this.turn),
@@ -37,7 +41,7 @@ class Game {
 
   // Picks up a game that was saved as JSON.
   static restore(saved) {
-    return Object.assign(Object.create(Game.prototype), saved)
+    return Object.assign(Object.create(this.prototype), saved)
   }
 
   remaining(team) {
@@ -95,7 +99,7 @@ class Game {
     }
   }
 
-  // reason: 'player', 'limit' or 'time'
+  // reason: 'player', 'limit' or 'time', or 'done' for two players
   endTurn(reason) {
     if (this.over) return
     this.log.push({ event: 'endTurn', team: this.turn, reason })
