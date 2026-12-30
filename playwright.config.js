@@ -5,7 +5,10 @@ const port = 2100
 module.exports = defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
-  timeout: 60_000,    // several browsers at once can be slow
+  // Several browsers at once can be slow, above all without a graphics card.
+  timeout: 90_000,
+  expect: { timeout: 20_000 },
+  retries: process.env.CI ? 1 : 0,
   use: {
     baseURL: `http://localhost:${port}`,
     trace: 'retain-on-failure',
