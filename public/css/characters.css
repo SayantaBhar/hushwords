@@ -1,0 +1,50 @@
+/* The characters drawn by characters.js. data-team is their color, data-mood is
+their face and data-pose is what they are doing. */
+
+.character {
+  --fur: color-mix(in srgb, var(--deep) 68%, #fff);
+  --dark: color-mix(in srgb, var(--deep) 72%, #000);
+  --pale: color-mix(in srgb, var(--light) 55%, #fff);
+  display: inline-block;
+  aspect-ratio: 1;
+  line-height: 0;
+}
+.character[data-name="panther"] { --fur: #17151b; --dark: #26232f; }
+.character svg { width: 100%; height: 100%; overflow: visible; fill: var(--fur); }
+.character .dark { fill: var(--dark); }
+.character .pale { fill: var(--pale); }
+.character .print { stroke: var(--pale); }
+.character :is(.whole, .head, .gaze, .eyes, .paw) { transform-box: fill-box; transform-origin: 50% 100%; }
+.character :is(.gaze, .eyes) { transform-origin: 50% 50%; }
+
+.character :is(.eyes, .brows, .paw), .character[data-pose] .resting { display: none; }
+.character:is([data-mood="calm"], [data-mood="sad"], [data-mood="gasp"]) .eyes.open,
+.character[data-mood="happy"] .eyes.happy,
+.character[data-mood="asleep"] .eyes.shut,
+.character[data-mood="dizzy"] .eyes.dizzy,
+.character[data-mood="sad"] .brows,
+.character[data-pose] .paw { display: inline; }
+
+/* On an element of their own, because Chrome ignores them on one that is animated. */
+.character[data-mood="gasp"] .gaze { scale: 1.15 1.4; }
+.character[data-mood="sad"] .head { translate: 0 5px; }
+.character[data-pose="think"] .arm { translate: -20px -12px; }
+.character[data-pose="think"] .gaze { translate: 2px -3px; }
+.character:is([data-pose="wave"], [data-pose="dance"]) .arm { translate: 6px -26px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .character .eyes.open { animation: blink 4.5s infinite; }
+  .character[data-pose="think"] .paw { animation: tap 1.2s ease-in-out infinite; }
+  .character[data-pose="think"] .head { animation: ponder 4s ease-in-out infinite; }
+  .character[data-pose="wave"] .paw { animation: wave .5s ease-in-out infinite alternate; }
+  .character[data-pose="dance"] .whole { animation: dance .5s ease-in-out infinite alternate; }
+  .character[data-pose="dance"] .paw { animation: wave .25s ease-in-out infinite alternate; }
+  .character[data-pose="dance"]:nth-of-type(even) .whole { animation-delay: -.5s; }
+  .character[data-mood="asleep"] .head { animation: breathe 3s ease-in-out infinite alternate; }
+}
+@keyframes blink { 0%, 94%, 100% { transform: none; } 97% { transform: scaleY(.1); } }
+@keyframes tap { 0%, 60%, 100% { transform: none; } 75% { transform: translateY(4px); } }
+@keyframes ponder { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(4deg); } }
+@keyframes wave { from { transform: rotate(-18deg); } to { transform: rotate(18deg) translateY(-4px); } }
+@keyframes dance { from { transform: rotate(-7deg) translateY(0); } 50% { transform: translateY(-7px); } to { transform: rotate(7deg) translateY(0); } }
+@keyframes breathe { to { transform: translateY(3px) scaleY(.97); } }

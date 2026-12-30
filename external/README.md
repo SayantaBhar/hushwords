@@ -2,15 +2,19 @@
 
 Included in this repository to avoid reliance on CDNs.
 
-## Socket.io
+The Socket.IO client is not here: the server serves the version that matches
+its own at `socket.io/socket.io.js`.
 
-Website: https://socket.io/
-License: [MIT](https://github.com/socketio/socket.io/blob/master/LICENSE)
-Downloaded from https://cdnjs.cloudflare.com/ajax/libs/socket.io/1.4.5/socket.io.js
+## QR Code Generator for JavaScript
 
+Website: https://github.com/kazuhikoarase/qrcode-generator
+License: [MIT](https://opensource.org/license/mit)
+Copied from [`qrcode-generator`](https://www.npmjs.com/package/qrcode-generator) 2.0.4
+(`dist/qrcode.mjs`) to `public/js/qrcode-generator`
 
 ## Changa (Google font)
 
 Website: https://fonts.google.com/specimen/Changa
-License: [Open Font License](https://scripts.sil.org/cms/scripts/page.php?site_id=nrsi&id=OFL]
-Downloaded using [`google-font-download`](https://github.com/neverpanic/google-font-download)
+License: [Open Font License](google-fonts/OFL.txt)
+Copied from [`@fontsource-variable/changa`](https://www.npmjs.com/package/@fontsource-variable/changa)
+(the Latin and Latin Extended files)

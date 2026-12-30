@@ -1,14 +1,13 @@
-FROM node:13-slim
+FROM node:24-slim
 
-EXPOSE 2000
-ENV REQUIRE_HTTPS=false
+ENV NODE_ENV=production
+WORKDIR /home/node/hushwords
+
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
+COPY . .
 
 USER node
-RUN mkdir -p /home/node/clues-for-two
-WORKDIR /home/node/clues-for-two
-
-COPY --chown=node . .
-
-RUN npm install
-
-CMD npm start
+EXPOSE 2000
+CMD ["node", "app.js"]
