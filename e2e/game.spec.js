@@ -689,6 +689,7 @@ test('two players win or lose together', async ({ browser }) => {
   for (const page of [giver, guesser, watcher]) {
     await expect(page.locator('#turn-headline')).toHaveText('The assassin!')
     await expect(page.locator('#pair-score')).toHaveText('Together: 0 wins, 1 loss')
+    await expect(page.locator('#turn')).toHaveAttribute('data-turn', 'lost')
     await expect(page.locator('.tile[data-type]')).toHaveCount(25)
     await expect(page.locator('#recap-turn')).toContainText('walked into the assassin')
     await expect(page.locator('#recap .character')).toHaveCount(2)
@@ -696,6 +697,7 @@ test('two players win or lose together', async ({ browser }) => {
   await expect(watcher.locator('#log-list li')).toHaveCount(3)
 
   await expect(giver.locator('#new-clue-text')).toHaveText('The assassin!')
+  await expect(giver.locator('#new-clue-card')).toHaveAttribute('data-team', 'lost')
   await giver.locator('#new-clue').click()
   await giver.getByRole('button', { name: 'New game' }).click()
   await start(guesser)
@@ -1206,4 +1208,26 @@ test('very long words and very large text still fit', async ({ browser }) => {
   await page.setViewportSize({ width: 320, height: 568 })
   await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+})
+
+test('two players who win see gold, whoever found the last word', async ({ browser }) => {
+  test.slow()
+  const { ann, bob, players, find, errors } = await setUpPair({ browser }, { reducedMotion: 'reduce' })
+  const wins = page => page.locator('#turn-headline').evaluate(headline => headline.textContent === 'You did it!')
+  while (!await wins(ann)) {
+    const [giver, guesser] = await players()
+    await giveClue(giver)
+    await guesser.locator('#new-clue').click()
+    // Until the guesser has found all of them, and the turn ends by itself.
+    for (let gold; (gold = await find(giver, guesser, 'gold')) >= 0 && !await wins(guesser);) await flip(guesser, gold)
+    await expect(guesser.locator('#turn-headline')).toHaveText(/clue|You did it!/i)
+  }
+  for (const page of [ann, bob]) {
+    await expect(page.locator('#turn')).toHaveAttribute('data-turn', 'gold')
+    await expect(page.locator('#new-clue-card')).toHaveAttribute('data-team', 'gold')
+    await page.evaluate(() => document.querySelector('#new-clue').click())
+    const { violations } = await new AxeBuilder({ page }).include('#turn').analyze()
+    expect(violations.map(({ id }) => id)).toEqual([])
+  }
+  expect(errors).toEqual([])
 })

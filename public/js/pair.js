@@ -10,6 +10,9 @@ export const partnerName = (state, team) => partner(state, team)?.nickname || 'Y
 // Whose move it is.
 export const actingTeam = ({ game }) => game.clue ? otherTeam(game.turn) : game.turn
 
+// They win or lose together, so the end has a color of its own.
+export const pairColor = state => !state.game.over ? actingTeam(state) : state.game.won ? 'gold' : 'lost'
+
 // Who may tap cards, once there is a clue.
 export const guessingTeam = ({ game }) => game.kind === 'pair' ? otherTeam(game.turn) : game.turn
 

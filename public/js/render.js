@@ -1,7 +1,7 @@
 import { $, el, setData } from './ui.js'
 import { act, character, SPYMASTERS } from './characters.js'
 import { bump, revealCard, revealRest, shakeCard } from './effects.js'
-import { actingTeam, describePairTurn, guessingTeam, isPair, pairMood, partner, partnerName } from './pair.js'
+import { actingTeam, describePairTurn, guessingTeam, isPair, pairColor, pairMood, partner, partnerName } from './pair.js'
 import { renderHost, renderLobby, renderPlayers } from './players.js'
 import { bestClue, turningPoint, turnsOf } from './recap.js'
 import { capitalize, clueText, plural, shorten } from './text.js'
@@ -172,7 +172,7 @@ function describeVote(state) {
 function renderTurn(state, previous) {
   const { game } = state
   const { status, headline, detail } = describeTurn(state)
-  $('#turn').dataset.turn = isPair(state) ? actingTeam(state) : game.over ? game.winner : game.turn
+  $('#turn').dataset.turn = isPair(state) ? pairColor(state) : game.over ? game.winner : game.turn
   $('#turn').classList.toggle('whole', game.over || isPair(state))
   $('#turn-status').textContent = status
   $('#turn-headline').textContent = headline

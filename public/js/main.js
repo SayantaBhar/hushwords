@@ -13,7 +13,7 @@ import { setUpTips } from './tips.js'
 import {
   buildBoard, describeTurn, forgetTextWidths, isMyTurnToClue, outcomeOf, render, renderTimer, teamName,
 } from './render.js'
-import { actingTeam, isPair, pairMood, partnerName } from './pair.js'
+import { isPair, pairColor, pairMood, partnerName } from './pair.js'
 import { clueText, roomKey } from './text.js'
 
 const NICKNAME_KEY = 'hushwords.nickname'
@@ -340,7 +340,7 @@ function showEnding(state, { status, headline }) {
   const won = game.winner || (game.won && 'gold')
   endingTimeout = setTimeout(() => {
     if (won) play('win')
-    showNewClue({ team: isPair(state) ? actingTeam(state) : game.winner, title: status, text: headline, cast })
+    showNewClue({ team: isPair(state) ? pairColor(state) : game.winner, title: status, text: headline, cast })
     if (won && !document.hidden) celebrate(won)
   }, motionReduced() ? 0 : REVEAL_TIME[game.endReason])
 }
