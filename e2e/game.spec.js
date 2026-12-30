@@ -5,6 +5,9 @@ const { loadSettings } = require('../server/config.js')
 const { createServer } = require('../server/server.js')
 const { createFakeStore } = require('../test/helpers.js')
 
+// Or the pages of every test so far would stay open, and slow down the rest.
+test.afterEach(({ browser }) => Promise.all(browser.contexts().map(context => context.close())))
+
 const team = page => page.evaluate(() => document.body.dataset.team)
 const join = async (page, nickname, button) => {
   await page.getByLabel('Nickname').fill(nickname)
