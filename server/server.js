@@ -376,6 +376,7 @@ function createServer(settings, { log = console.log, store = null } = {}) {
         return { ok: false, field: 'room', msg: 'There is no room with that name. Check the spelling, or create it.' }
       }
       if (room.password !== password) return { ok: false, field: 'password', msg: 'Wrong password.' }
+      if (browserId && room.removed.includes(browserId)) return { ok: false, msg: 'The host removed you from this room.' }
       if (socket.data.session?.room === room) return { ok: true }    // pressing the button twice
 
       const seat = room.seatOf(browserId)
@@ -422,6 +423,22 @@ function createServer(settings, { log = console.log, store = null } = {}) {
 
     onAction('active', () => true, () => {})
     onAction('joinTeam', (room, player, { team }) => room.joinTeam(player, team))
+    onAction('chooseRole', (room, player, { team, role }) => room.chooseRole(player, team, role))
+    onAction('setLock', (room, player, { lock, value }) => room.setLock(player, lock, value))
+    onAction('makeHost', (room, player, { id }) => room.makeHost(player, id))
+    onAction('movePlayer', (room, player, { id, team }) => room.movePlayer(player, id, team))
+    onAction('removePlayer', (room, player, { id }) => {
+      const session = [...sessions.values()].find(other => other.room === room && other.player.id === id)
+      const result = room.removePlayer(player, id)
+      if (result !== true) return result
+      sessions.delete(session.player.token)
+      if (session.socket?.data.session === session) {
+        session.socket.data.session = null
+        session.socket.emit('removed')
+      }
+      logPlayer(session, 'WAS REMOVED FROM')
+      return true
+    })
     onAction('becomeSpymaster', (room, player) => room.becomeSpymaster(player))
     onAction('randomizeTeams', (room, player) => room.randomizeTeams(player))
     onAction('resetScoreboard', (room, player) => room.resetScore(player))
@@ -439,6 +456,7 @@ function createServer(settings, { log = console.log, store = null } = {}) {
       updateRoom(session)
     })
     onAction('newGame', (room, player, { gameId }) => room.newGame(player, gameId))
+    onAction('start', (room, player, { gameId }) => room.start(player, gameId))
     onAction('declareClue', (room, player, { word, count }) => room.declareClue(player, word, count))
     onAction('endTurn', (room, player, { gameId, turnNumber }) => room.endTurn(player, gameId, turnNumber))
     onAction('clickTile', (room, player, { index, gameId, turnNumber }) => room.clickTile(player, index, gameId, turnNumber),

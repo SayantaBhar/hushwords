@@ -1,4 +1,9 @@
 import { $, el, setData } from './ui.js'
+import { act, character, SPYMASTERS } from './characters.js'
+import { bump, revealCard, revealRest } from './effects.js'
+import { renderHost, renderLobby, renderPlayers } from './players.js'
+import { bestClue, turningPoint, turnsOf } from './recap.js'
+import { renderTip } from './tips.js'
 
 const TEAMS = ['red', 'blue']
 const MAX_MARKS = 3
@@ -10,8 +15,8 @@ const countText = count => count === 'unlimited' ? '∞' : count
 export const clueText = clue => [clue.word, countText(clue.count)].filter(Boolean).join(' ')
 export const teamName = (state, team) => capitalize(state.teams[team].name)
 
-export const isMyTurnToClue = ({ you, game }) =>
-  !game.over && !game.clue && you.role === 'spymaster' && you.team === game.turn
+export const isMyTurnToClue = ({ you, room, game }) =>
+  !room.inLobby && !game.over && !game.clue && you.role === 'spymaster' && you.team === game.turn
 export const isMyTurnToGuess = ({ you, game }) =>
   game.canGuess && you.role === 'guesser' && you.team === game.turn
 
@@ -28,7 +33,13 @@ export function buildBoard(onClick) {
       el('span', { className: 'word', dir: 'auto' }),
       el('span', { className: 'visually-hidden' }),
       el('span', { className: 'links', 'aria-hidden': 'true' }),
-      el('span', { className: 'marks', 'aria-hidden': 'true' }))
+      el('span', { className: 'marks', 'aria-hidden': 'true' }),
+      el('span', { className: 'assassin', 'aria-hidden': 'true' }),
+      el('span', { className: 'confirm', 'aria-hidden': 'true' }, 'Tap again'),
+      el('span', { className: 'cover', 'aria-hidden': 'true' }))
+    tile.addEventListener('animationend', e => {
+      if (e.target === tile && e.animationName === 'turn') tile.classList.remove('turned')
+    })
     tile.addEventListener('click', () => onClick(index))
     return tile
   })
@@ -56,12 +67,18 @@ export function buildBoard(onClick) {
 export function render(state, previous) {
   renderColors(state)
   renderPage(state)
-  renderTurn(state)
-  renderBoard(state, previous)
-  renderActions(state, previous)
+  renderLobby(state)
+  if (!state.room.inLobby) {
+    renderTurn(state, previous)
+    renderBoard(state, previous)
+    renderActions(state, previous)
+    renderRecap(state)
+  }
+  renderTip(state)
   renderTeams(state)
   renderLog(state)
   renderSettings(state)
+  renderHost(state)
 }
 
 function renderColors({ teams }) {
@@ -80,7 +97,8 @@ function renderPage(state) {
 }
 
 export function describeTurn(state) {
-  const { game, you } = state
+  const { game, you, room } = state
+  if (room.inLobby) return { status: 'Before the game', headline: 'Choose your side', detail: '' }
   const active = teamName(state, game.turn)
   if (game.over) {
     const loser = teamName(state, game.winner === 'red' ? 'blue' : 'red')
@@ -125,6 +143,9 @@ export function describeTurn(state) {
 function describeVote(state) {
   const { room, game } = state
   const voters = guessers(state)
+  const mine = findYou(state).proposal
+  if (state.you.canConfirm && mine === 'end') return 'Press End turn again to confirm'
+  if (state.you.canConfirm) return `Tap ${game.board[mine].word} again to flip it`
   if (room.consensus === 'single') return null
   const votes = voters.filter(voter => voter.proposal !== null)
   if (votes.length === 0) return null
@@ -134,11 +155,11 @@ function describeVote(state) {
   if (picks.size > 1) return `${isMyTurnToGuess(state) ? 'Your' : 'Their'} picks differ`
   const [pick] = picks
   const undecided = voters.filter(voter => voter.proposal === null).map(voter => voter.nickname)
-  if (undecided.length === 0) return `All agreed on ${name(pick)}. Tap it again to confirm`
+  if (undecided.length === 0) return `${voters.length === 1 ? voters[0].nickname : 'Everyone'} picked ${name(pick)}, and has to confirm`
   return `${votes.length} of ${voters.length} for ${name(pick)}, waiting for ${undecided.length > 1 ? `${undecided.length} others` : undecided[0]}`
 }
 
-function renderTurn(state) {
+function renderTurn(state, previous) {
   const { game } = state
   const { status, headline, detail } = describeTurn(state)
   $('#turn').dataset.turn = game.over ? game.winner : game.turn
@@ -148,11 +169,29 @@ function renderTurn(state) {
   $('#turn-headline').classList.toggle('long', headline.length > 14)
   $('#turn-detail').textContent = detail
   TEAMS.forEach(team => {
+    renderMascot(state, team)
     $(`#remaining-${team}`).replaceChildren(
       el('b', {}, game.remaining[team]), el('span', {}, 'left'),
       el('span', { className: 'visually-hidden' }, ` for ${teamName(state, team)}`))
+    if (previous?.game.id === game.id && previous.game.remaining[team] !== game.remaining[team]) bump($(`#remaining-${team} b`))
   })
 }
+
+// The spymaster of the team whose turn it is looks over the edge.
+function renderMascot({ game, players }, team) {
+  const place = $(`.mascot[data-team="${team}"]`)
+  const spymaster = players.find(player => player.team === team && player.role === 'spymaster')
+  if (!place.firstChild) place.append(character(SPYMASTERS[team]))
+  place.classList.toggle('away', team !== (game.over ? game.winner : game.turn))
+  const lastFlip = game.log.at(-1)?.event === 'flip' ? game.log.at(-1) : null
+  act(place.firstChild, game.over ? { mood: 'happy', pose: 'dance' }
+    : !spymaster ? { mood: 'asleep' }
+      : !game.clue ? { pose: 'think' }
+        : { mood: lastFlip?.type === team ? 'happy' : 'calm' })
+}
+
+const DEAL_TIME = 1000
+let dealtTimeout = null
 
 function renderBoard(state, previous) {
   const { game } = state
@@ -163,39 +202,64 @@ function renderBoard(state, previous) {
     board.classList.remove('dealing')
     void board.offsetWidth
     board.classList.add('dealing')
+    // Or cards would be dealt again after any other animation.
+    clearTimeout(dealtTimeout)
+    dealtTimeout = setTimeout(() => board.classList.remove('dealing'), DEAL_TIME)
   }
+  const justEnded = !isNewGame && game.over && !previous.game.over
   board.classList.toggle('key', state.you.role === 'spymaster' || game.over)
   board.classList.toggle('over', game.over)
 
   const choosing = isMyTurnToClue(state)
   game.board.forEach((tile, index) => {
     const button = board.children[index]
-    const [word, description, links, marks] = button.children
+    const [word, description, links, marks, assassin, , cover] = button.children
     const suggesting = state.players.filter(player => player.proposal === index)
     const linked = game.clueWords.includes(index)
     const justFlipped = !isNewGame && tile.flipped && !previous.game.board[index].flipped
+    const confirmable = state.you.canConfirm && findYou(state).proposal === index
 
     setData(button, 'type', tile.type)
     button.classList.toggle('flipped', tile.flipped)
     button.classList.toggle('linked', linked)
-    if (justFlipped) button.classList.add('turned')
-    if (!tile.flipped) button.classList.remove('turned')
+    button.classList.toggle('confirmable', confirmable)
+    if (!tile.flipped && !game.over) button.classList.remove('turned')
     button.setAttribute('aria-disabled', tile.flipped || game.over)
     if (choosing) button.setAttribute('aria-pressed', linked)
     else button.removeAttribute('aria-pressed')
 
-    if (word.textContent !== tile.word) word.textContent = tile.word
-    word.style.setProperty('--width', textWidth(tile.word))
+    if (word.textContent !== tile.word) word.textContent = cover.textContent = tile.word
+    button.style.setProperty('--width', textWidth(tile.word))
+    button.style.setProperty('--i', index)
+    button.classList.toggle('wide', textWidth(tile.word) > WIDE)
+    const isAssassin = tile.flipped && tile.type === 'death'
+    if (!!assassin.firstChild !== isAssassin) assassin.replaceChildren(...isAssassin ? [character('panther')] : [])
+    if (justFlipped || justEnded) setData(cover, 'type', previous.game.board[index].type)
     links.textContent = tile.clues.map(clue => clue.word).join(', ')
-    marks.replaceChildren(...suggestionMarks(state, suggesting))
+    renderMarks(marks, state, suggesting)
     button.title = tile.clues.map(clueText).join('\n')
     description.textContent = [
       tile.type && (TYPE_NAMES[tile.type] || `${state.teams[tile.type].name} agent`),
       tile.flipped && 'revealed',
       tile.clues.length > 0 && `clues: ${tile.clues.map(clueText).join(', ')}`,
       suggesting.length > 0 && `suggested by ${suggesting.map(player => player.nickname).join(', ')}`,
+      confirmable && 'press again to flip it',
     ].filter(Boolean).map(part => `, ${part}`).join('')
+
+    if (justFlipped) revealCard(button, { team: tile.type, outcome: outcomeOf(tile.type, previous.game.turn) })
   })
+  if (justEnded) revealRest([...board.querySelectorAll('.tile:not(.flipped)')], game.endReason)
+}
+
+export const outcomeOf = (type, team) =>
+  ({ [team]: 'hit', neutral: 'miss', death: 'assassin' })[type] || 'rival'
+
+// Only redraws them if they changed, or they would keep popping up.
+function renderMarks(container, state, players) {
+  const key = players.map(player => `${player.id} ${player.team} ${player.nickname}`).join()
+  if ((container.dataset.key || '') === key) return
+  container.dataset.key = key
+  container.replaceChildren(...suggestionMarks(state, players))
 }
 
 // Teammates show up by initial. Everyone else is just being unhelpful.
@@ -216,6 +280,7 @@ function suggestionMarks({ game }, players) {
 // size. The stylesheet uses it to fit every word on its card.
 // Measured at a typical size, because system fonts are spaced differently when large.
 const MEASURING_SIZE = 20
+const WIDE = 4.6    // words that would get tiny on a phone, unless they are condensed
 const canvas = document.createElement('canvas').getContext('2d')
 let widths = new Map()
 function textWidth(text) {
@@ -250,10 +315,31 @@ function renderActions(state, previous) {
   const stuck = you.role === 'spymaster' && you.team === game.turn && game.canGuess && guessers(state).length === 0
   $('#end-turn').disabled = !isMyTurnToGuess(state) && !stuck
   $('#end-turn').hidden = (you.role === 'spymaster' && !stuck) || game.over || you.team === 'observers'
-  $('#end-turn .marks').replaceChildren(
-    ...suggestionMarks(state, state.players.filter(player => player.proposal === 'end')))
-  $('#new-game').disabled = you.team === 'observers'
+  $('#end-turn-text').textContent = you.canConfirm && findYou(state).proposal === 'end' ? 'Tap again to end turn' : 'End turn'
+  renderMarks($('#end-turn .marks'), state, state.players.filter(player => player.proposal === 'end'))
+  $('#new-game').disabled = !you.canChangeRoom
   $('#new-game').classList.toggle('primary', game.over)
+}
+
+function renderRecap(state) {
+  const { game } = state
+  $('#recap').hidden = !game.over
+  if (!game.over || $('#recap').dataset.game === String(game.id)) return
+  $('#recap').dataset.game = game.id
+  const loser = game.winner === 'red' ? 'blue' : 'red'
+  const turns = turnsOf(game.log)
+  const best = bestClue(turns)
+  const turning = turningPoint(turns)
+  $('#recap').dataset.team = game.winner
+  $('#recap-title').textContent = describeTurn(state).headline
+  $('#recap-clue').textContent = best
+    ? `Best clue: ${clueText(best.clue)} by ${best.by}, which found ${best.found} agents for ${state.teams[best.team].name}.` : ''
+  $('#recap-turn').textContent = !turning ? 'Nobody ever helped the other team.'
+    : turning.type === 'death' ? `Turning point: ${teamName(state, turning.team)} walked into the assassin at ${turning.word}.`
+      : `Turning point: ${teamName(state, turning.team)} turned over ${turning.word}, an agent of the other team.`
+  $('#recap-length').textContent = plural(turns.length, 'turn', 'turns')
+  $('#recap-winners').replaceChildren(character(SPYMASTERS[game.winner], { mood: 'happy', pose: 'dance' }))
+  $('#recap-losers').replaceChildren(character(SPYMASTERS[loser], { mood: game.endReason === 'assassin' ? 'dizzy' : 'sad' }))
 }
 
 function renderTeams(state) {
@@ -266,53 +352,37 @@ function renderTeams(state) {
     const spymaster = members.find(player => player.role === 'spymaster')
     container.querySelector('.team-name').textContent = teamName(state, team)
     container.querySelector('.wins').textContent = plural(room.score[team], 'win', 'wins')
-    container.querySelector('ul').replaceChildren(
-      ...[spymaster, ...members.filter(player => player !== spymaster)].filter(Boolean)
-        .map(player => describePlayer(state, player)))
+    renderPlayers(container.querySelector('ul'), state,
+      [spymaster, ...members.filter(player => player !== spymaster)].filter(Boolean))
 
     // The buttons stay in the page, so that updates don't interrupt a click.
     const join = container.querySelector('.join')
     join.textContent = `Join ${state.teams[team].name}`
-    join.hidden = you.team === team
+    join.hidden = you.team === team || (room.teamsLocked && !you.isHost)
     const becomeSpymaster = container.querySelector('.become-spymaster')
     becomeSpymaster.textContent = spymaster ? 'Take over as spymaster' : 'Become spymaster'
     becomeSpymaster.hidden = you.team !== team || you.role === 'spymaster' || game.over || !!spymaster?.connected
+    container.querySelector('.become-guesser').hidden = !room.inLobby || you.team !== team || you.role !== 'spymaster'
   })
   // Don't leave keyboard users stranded when their button goes away.
-  if (focused?.hidden && $('#teams').contains(focused)) $('#turn-headline').focus({ preventScroll: true })
+  if (focused?.hidden && $('#teams').contains(focused)) {
+    $(room.inLobby ? '#pregame-title' : '#turn-headline').focus({ preventScroll: true })
+  }
 
   const observers = players.filter(player => player.team === 'observers')
-  $('#observers').textContent = observers.length > 0
-    ? `Watching: ${observers.map(player => player.nickname + (player === findYou(state) ? ' (you)' : '')).join(', ')}` : ''
-  $('#observe').disabled = you.team === 'observers'
-  $('#randomize').disabled = you.team === 'observers'
+  $('#observers').hidden = observers.length === 0
+  renderPlayers($('#observers ul'), state, observers)
+  const locked = room.teamsLocked && !you.isHost
+  $('#observe').disabled = you.team === 'observers' || locked
+  $('#randomize').disabled = !you.canChangeRoom || locked
 }
 
 const findYou = ({ players, you }) => players.find(player => player.id === you.id)
 
-function describePlayer(state, player) {
-  const { game } = state
-  let note = null
-  if (!player.connected) note = 'reconnecting…'
-  else if (player.role === 'spymaster') note = 'spymaster'
-  else if (player.proposal === 'end') note = 'end turn?'
-  else if (player.proposal !== null) note = `${game.board[player.proposal].word}?`
-  return el('li', { className: player.connected ? '' : 'offline' },
-    el('span', { className: 'name' }, player.nickname, player === findYou(state) && ' (you)'),
-    note && el('span', { className: 'player-note' }, note))
-}
-
-// Groups the log into turns, newest first.
+// Newest first.
 function renderLog(state) {
   const { game, room } = state
-  const turns = []
-  game.log.forEach(entry => {
-    if (turns.at(-1)?.team !== entry.team) turns.push({ team: entry.team, clue: null, flips: [], end: null })
-    const turn = turns.at(-1)
-    if (entry.event === 'clue') turn.clue = entry
-    if (entry.event === 'flip') turn.flips.push(entry)
-    if (entry.event === 'endTurn') turn.end = entry.reason
-  })
+  const turns = turnsOf(game.log)
 
   const chip = ({ word, type }) => el('span', { className: 'chip patterned', data: { type } }, word)
   const cards = (label, list) => list.length > 0 && el('p', { className: 'log-cards' }, `${label} `, ...list.map(chip))
@@ -335,9 +405,7 @@ function renderLog(state) {
 
 function renderSettings(state) {
   const { room, packs, you, teams } = state
-  const observing = you.team === 'observers'
-  $('#room-settings').disabled = observing
-  $('#settings-observer').hidden = !observing
+  $('#room-settings').disabled = !you.canChangeRoom
 
   $('#timer-length').value = room.mode === 'timed' ? String(room.timerSeconds) : 'off'
   $(`#consensus [value="${room.consensus}"]`).checked = true

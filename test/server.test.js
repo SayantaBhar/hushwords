@@ -35,6 +35,8 @@ async function connect() {
   return socket
 }
 
+const startGame = client => client.send_('start', { gameId: client.state.game.id })
+
 async function until(check, timeout = 3000) {
   for (let i = 0; i < timeout / 10; i++) {
     if (check()) return
@@ -74,6 +76,7 @@ test('malformed messages do not bring the server down', async t => {
     { team: '__proto__', name: 'constructor' }, { pack: null }, { seconds: 'NaN' }, { text: 5 }, { token: {} }]
   const events = ['createRoom', 'joinRoom', 'resume', 'joinTeam', 'becomeSpymaster', 'randomizeTeams', 'resetScoreboard',
     'switchDifficulty', 'switchMode', 'switchConsensus', 'setTimer', 'colorChange', 'changeCards', 'customWords',
+    'chooseRole', 'setLock', 'makeHost', 'movePlayer', 'removePlayer', 'start',
     'newGame', 'declareClue', 'endTurn', 'clickTile', 'active', 'leaveRoom', 'nonsense']
   const errors = t.mock.method(console, 'error', () => {})
   for (const inRoom of [false, true]) {
@@ -184,6 +187,22 @@ test('resuming in a second tab takes over from the first', async () => {
   assert.deepEqual(bob.state.players.map(player => player.connected), [true, true])
 })
 
+test('a player the host removed cannot come back, or keep playing', async () => {
+  const [ann, bob] = [await connect(), await connect()]
+  await ann.send_('createRoom', credentials('Ann', { browserId: 'a' }))
+  await bob.send_('joinRoom', credentials('Bob', { browserId: 'b' }))
+  await until(() => ann.state.players.length === 2)
+  const removed = new Promise(resolve => bob.on('removed', resolve))
+  assert.match((await bob.send_('removePlayer', { id: ann.state.you.id })).msg, /Only the host/)
+  assert.equal((await ann.send_('removePlayer', { id: bob.state.you.id })).ok, true)
+  await removed
+  await until(() => ann.state.players.length === 1)
+  assert.equal((await bob.send_('active')).ok, false)
+  assert.deepEqual(await bob.send_('resume', { token: bob.token }), { ok: false })
+  assert.match((await bob.send_('joinRoom', credentials('Bob', { browserId: 'b' }))).msg, /removed you/)
+  assert.equal(await status(), '{"players":1,"rooms":1}')
+})
+
 test('an unknown session cannot be resumed', async () => {
   const ann = await connect()
   assert.deepEqual(await ann.send_('resume', { token: 'guess' }), { ok: false })
@@ -205,6 +224,8 @@ test("nobody else can tell when a spymaster is choosing cards for a clue", async
   await bob.send_('joinRoom', credentials('Bob'))
   await ann.send_('becomeSpymaster')
   await bob.send_('becomeSpymaster')
+  await startGame(ann)
+  await until(() => bob.state.game.board.length > 0)
   const [active, other] = ann.state.game.turn === ann.state.you.team ? [ann, bob] : [bob, ann]
   let updates = 0
   other.on('gameState', () => updates++)
@@ -383,7 +404,7 @@ test('the admin sees who is playing, but no secrets', async () => {
   const ann = await connect()
   await ann.send_('createRoom', credentials('Ann', { password: 'hunter2', browserId: 'browser-of-ann' }))
   await ann.send_('becomeSpymaster')
-  await until(() => ann.state.you.role === 'spymaster')
+  await startGame(ann)
   const text = await (await asAdmin('/rooms')).text()
   const { rooms, saving } = JSON.parse(text)
   assert.equal(saving, 'off')
@@ -448,7 +469,8 @@ async function playSaved(store) {
   const ann = await connect()
   await ann.send_('createRoom', credentials('Ann'))
   await ann.send_('becomeSpymaster')
-  await until(() => savedRoom(store)?.players[0].role === 'spymaster')
+  await startGame(ann)
+  await until(() => savedRoom(store)?.inLobby === false && savedRoom(store)?.players[0].role === 'spymaster')
   return ann
 }
 

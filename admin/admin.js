@@ -24,18 +24,18 @@ function describePlayer({ nickname, team, role, connected, lastActive }) {
     el('div', { className: 'note' }, `${connected ? 'Connected' : 'Not connected'}, last active ${ago(lastActive)}`))
 }
 
-function describeRoom({ name, hasPassword, turn, lastActive, players }) {
+function describeRoom({ name, hasPassword, inLobby, turn, lastActive, players }) {
   const connected = players.filter(player => player.connected).length
   const details = [
     `${connected} of ${players.length} connected`,
-    turn ? `${capitalize(turn)}'s turn` : 'Game over',
+    inLobby ? 'Choosing teams' : turn ? `${capitalize(turn)}'s turn` : 'Game over',
     `last active ${ago(lastActive)}`,
     hasPassword ? 'has a password' : 'no password',
   ]
   return el('li', { className: 'room' },
     el('div', {}, el('h2', {}, name), el('p', { className: 'note' }, details.join(' · '))),
     el('ul', { className: 'players' }, ...players.map(describePlayer)),
-    el('button', { className: 'button small', data: { room: name }, 'aria-label': `Close ${name}` }, 'Close room'))
+    el('button', { className: 'button small', data: { room: name }, 'aria-label': `Close room ${name}` }, 'Close room'))
 }
 
 function render({ rooms, saving, uptime }) {

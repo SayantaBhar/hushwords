@@ -7,6 +7,7 @@ const END_TURN = 'end'    // a guess proposal is a tile index or END_TURN
 const MIN_TIMER = 30
 const MAX_TIMER = 300
 const MAX_SEATS = 100
+const CONFIRM_DELAY = 400  // in milliseconds, so that a double click can't confirm a pick by accident
 const SAVE_FORMAT = 1      // increase it when older saved rooms can no longer be restored
 
 const ROOM_OPTIONS = {
@@ -32,6 +33,10 @@ class Room {
 
     this.players = []         // everyone with a seat, see leave()
     this.nextPlayerId = 1
+    this.hostId = null       // whoever created the room, until they leave or pass it on
+    this.teamsLocked = false // only the host can move people
+    this.hostOnly = false    // only the host can change settings and start games
+    this.removed = []        // the browserIds of players the host removed
     this.difficulty = settings.difficulty
     this.mode = settings.mode
     this.consensus = settings.consensus
@@ -44,7 +49,10 @@ class Room {
     this.customWords = []
     this.usedWords = new Set()
     this.nextGameId = 1
-    this.startGame()
+    this.inLobby = true      // choosing teams and roles, before each game
+    this.dealGame()
+    this.usedWords.clear()   // nobody will see these cards, start() deals again
+    this.packsChanged()
   }
 
   // Players
@@ -66,7 +74,7 @@ class Room {
       token: crypto.randomBytes(16).toString('hex'),  // secret, lets a player resume after a disconnect
       browserId,
       nickname: this.uniqueNickname(nickname),
-      team: this.teamSize('red') > this.teamSize('blue') ? 'blue' : 'red',
+      team: this.teamsLocked ? 'observers' : this.teamSize('red') > this.teamSize('blue') ? 'blue' : 'red',
       role: 'guesser',
       seenKey: false,
       retiredFrom: null,
@@ -80,6 +88,7 @@ class Room {
       quit: false,
     }
     this.players.push(player)
+    this.host ?? this.findHost()
     return player
   }
 
@@ -107,6 +116,7 @@ class Room {
     this.disconnect(player)
     player.away = true
     player.quit = quit
+    if (player.id === this.hostId) this.findHost()
     this.updateTimer()
   }
 
@@ -117,7 +127,10 @@ class Room {
   // lastActiveAt is when they last did something, which may be before they left.
   comeBack(player, nickname = player.nickname, lastActiveAt = this.now()) {
     const spymaster = this.spymaster(player.team)
-    if (player.role === 'spymaster' && spymaster && spymaster !== player) this.retire(player)
+    if (player.role === 'spymaster' && spymaster && spymaster !== player) {
+      if (this.inLobby) player.role = 'guesser'
+      else this.retire(player)
+    }
     player.nickname = this.uniqueNickname(nickname, player)
     player.connected = true
     player.disconnectedAt = null
@@ -125,6 +138,7 @@ class Room {
     player.quit = false
     player.lastActiveAt = lastActiveAt
     player.afkWarned = false
+    this.host ?? this.findHost()
     this.updateTimer()
   }
 
@@ -156,7 +170,12 @@ class Room {
 
   joinTeam(player, team) {
     if (![...TEAMS, 'observers'].includes(team) || team === player.team) return false
-    if (team === 'observers' || this.game.over) {
+    if (this.teamsLocked && player !== this.host) return 'The host has locked the teams.'
+    return this.moveToTeam(player, team)
+  }
+
+  moveToTeam(player, team) {
+    if (team === 'observers' || this.game.over || this.inLobby) {
       player.role = 'guesser'
     } else if (player.seenKey) {
       // Anyone who has seen the key can't go back to guessing in this game.
@@ -170,7 +189,23 @@ class Room {
     return true
   }
 
+  // Before the game, people can still change their mind about their role.
+  chooseRole(player, team, role) {
+    if (!this.inLobby || !TEAMS.includes(team) || !['spymaster', 'guesser'].includes(role)) return false
+    if (team === player.team && role === player.role) return false
+    const current = this.spymaster(team)
+    if (role === 'spymaster' && current?.connected && current !== player) return `${current.nickname} is already the spymaster.`
+    if (team !== player.team) {
+      const moved = this.joinTeam(player, team)
+      if (moved !== true) return moved
+    }
+    if (role === 'spymaster' && current) current.role = 'guesser'
+    player.role = role
+    return true
+  }
+
   becomeSpymaster(player) {
+    if (this.inLobby) return this.isPlaying(player) ? this.chooseRole(player, player.team, 'spymaster') : 'Join a team first.'
     if (this.game.over) return 'Start a new game first.'
     if (!this.isPlaying(player)) return 'Join a team first.'
     if (player.role === 'spymaster') return false
@@ -186,7 +221,9 @@ class Room {
 
   // Spymasters stay where they are, since they've seen the key.
   randomizeTeams(player) {
-    if (!this.isPlaying(player)) return 'Join a team first.'
+    if (this.teamsLocked && player !== this.host) return 'The host has locked the teams.'
+    const refusal = this.refuseChange(player)
+    if (refusal) return refusal
     const sizes = { red: 0, blue: 0 }
     TEAMS.forEach(team => { if (this.spymaster(team)) sizes[team]++ })
     const guessers = this.present.filter(p => this.isPlaying(p) && p.role === 'guesser')
@@ -201,17 +238,79 @@ class Room {
     return true
   }
 
+  // The host
+  ////////////////////////////////////////////////////////////////////////////
+
+  get host() {
+    return this.present.find(player => player.id === this.hostId)
+  }
+
+  findHost() {
+    const next = this.present.find(player => player.connected) || this.present[0]
+    this.hostId = next?.id ?? null
+  }
+
+  // Returns why the player can't change the room, if they can't.
+  refuseChange(player) {
+    if (player === this.host) return null
+    if (this.hostOnly) return 'Only the host can do that.'
+    return this.isPlaying(player) ? null : 'Join a team first.'
+  }
+
+  // For what the host does to other players.
+  asHost(player, targetId, action) {
+    if (player !== this.host) return 'Only the host can do that.'
+    const target = this.present.find(({ id }) => id === targetId)
+    return target ? action(target) : false
+  }
+
+  setLock(player, lock, value) {
+    if (player !== this.host) return 'Only the host can do that.'
+    if (!['teamsLocked', 'hostOnly'].includes(lock) || typeof value !== 'boolean' || this[lock] === value) return false
+    this[lock] = value
+    return true
+  }
+
+  makeHost(player, targetId) {
+    return this.asHost(player, targetId, target => {
+      if (target === player) return false
+      this.hostId = target.id
+      return true
+    })
+  }
+
+  movePlayer(player, targetId, team) {
+    return this.asHost(player, targetId, target => {
+      if (![...TEAMS, 'observers'].includes(team) || team === target.team) return false
+      const result = this.moveToTeam(target, team)
+      return typeof result === 'string' ? `${target.nickname} has seen the key, so they can't guess until the next game.` : result
+    })
+  }
+
+  // They lose their seat, and can't come back with the same browser.
+  removePlayer(player, targetId) {
+    return this.asHost(player, targetId, target => {
+      if (target === player) return false
+      this.disconnect(target)
+      this.players = this.players.filter(other => other !== target)
+      if (target.browserId) this.removed = [...this.removed, target.browserId].slice(-MAX_SEATS)
+      this.updateTimer()
+      return true
+    })
+  }
+
   // Room settings
   ////////////////////////////////////////////////////////////////////////////
 
   // In hard mode the assassin is hidden from spymasters, so the difficulty
   // can't change once one of them has seen the key.
   get difficultyLocked() {
-    return !this.game.over && this.players.some(player => player.seenKey)
+    return !this.game.over && !this.inLobby && this.players.some(player => player.seenKey)
   }
 
   setDifficulty(player, difficulty) {
-    if (!this.isPlaying(player)) return 'Join a team first.'
+    const refusal = this.refuseChange(player)
+    if (refusal) return refusal
     if (!ROOM_OPTIONS.difficulty.includes(difficulty)) return false
     if (this.difficultyLocked) return 'The difficulty is fixed once a spymaster has seen the key.'
     this.difficulty = difficulty
@@ -219,7 +318,8 @@ class Room {
   }
 
   setMode(player, mode) {
-    if (!this.isPlaying(player)) return 'Join a team first.'
+    const refusal = this.refuseChange(player)
+    if (refusal) return refusal
     if (!ROOM_OPTIONS.mode.includes(mode) || mode === this.mode) return false
     this.mode = mode
     this.resetTimer()
@@ -227,7 +327,8 @@ class Room {
   }
 
   setTimer(player, seconds) {
-    if (!this.isPlaying(player)) return 'Join a team first.'
+    const refusal = this.refuseChange(player)
+    if (refusal) return refusal
     if (!Number.isInteger(seconds) || seconds < MIN_TIMER || seconds > MAX_TIMER) return false
     if (seconds === this.timerSeconds) return false
     this.timerSeconds = seconds
@@ -236,7 +337,8 @@ class Room {
   }
 
   setConsensus(player, consensus) {
-    if (!this.isPlaying(player)) return 'Join a team first.'
+    const refusal = this.refuseChange(player)
+    if (refusal) return refusal
     if (!ROOM_OPTIONS.consensus.includes(consensus) || consensus === this.consensus) return false
     this.consensus = consensus
     this.clearProposals()
@@ -244,7 +346,8 @@ class Room {
   }
 
   setColor(player, team, name) {
-    if (!this.isPlaying(player)) return 'Join a team first.'
+    const refusal = this.refuseChange(player)
+    if (refusal) return refusal
     if (!TEAMS.includes(team)) return false
     const palette = this.settings[team + 'Palette'].find(p => p.name === name)
     if (!palette) return false
@@ -254,7 +357,8 @@ class Room {
   }
 
   resetScore(player) {
-    if (!this.isPlaying(player)) return 'Join a team first.'
+    const refusal = this.refuseChange(player)
+    if (refusal) return refusal
     this.score = { red: 0, blue: 0 }
     return true
   }
@@ -267,7 +371,8 @@ class Room {
   }
 
   togglePack(player, pack) {
-    if (!this.isPlaying(player)) return 'Join a team first.'
+    const refusal = this.refuseChange(player)
+    if (refusal) return refusal
     if (!this.availablePacks.includes(pack)) return false
     this.enabledPacks = this.enabledPacks.includes(pack)
       ? this.enabledPacks.filter(name => name !== pack)
@@ -277,7 +382,8 @@ class Room {
   }
 
   setCustomWords(player, text) {
-    if (!this.isPlaying(player)) return 'Join a team first.'
+    const refusal = this.refuseChange(player)
+    if (refusal) return refusal
     if (!this.settings.allowCustomCardPack || typeof text !== 'string') return false
     this.customWords = parseCustomWords(text)
     this.packsChanged()
@@ -307,16 +413,40 @@ class Room {
   // gameId is the game the player is looking at, so that two people starting
   // a new game at the same time don't start two.
   newGame(player, gameId) {
-    if (!this.isPlaying(player)) return 'Join a team first.'
-    if (gameId !== this.game.id) return false
-    return this.startGame()
+    const refusal = this.refuseChange(player)
+    if (refusal) return refusal
+    if (gameId !== this.game.id || this.inLobby) return false
+    if (this.tooFewWords) return this.tooFewWords
+    this.inLobby = true
+    this.players.forEach(player => {
+      player.role = 'guesser'
+      player.team = player.retiredFrom || player.team
+      player.retiredFrom = null
+      player.seenKey = false
+    })
+    this.clearProposals()
+    this.resetTimer()
+    return true
   }
 
-  startGame() {
+  // Deals the cards, once everyone has a team and a role.
+  start(player, gameId) {
+    const refusal = this.refuseChange(player)
+    if (refusal) return refusal
+    if (gameId !== this.game.id || !this.inLobby) return false
+    if (this.tooFewWords) return this.tooFewWords
+    this.inLobby = false
+    this.dealGame()
+    return true
+  }
+
+  get tooFewWords() {
+    const { length } = this.wordPool
+    return length < BOARD_SIZE && `A board needs ${BOARD_SIZE} different words, but the selected packs only have ${length}.`
+  }
+
+  dealGame() {
     const pool = this.wordPool
-    if (pool.length < BOARD_SIZE) {
-      return `A board needs ${BOARD_SIZE} different words, but the selected packs only have ${pool.length}.`
-    }
     let unused = this.unusedWords
     if (unused.length < BOARD_SIZE) {
       this.usedWords.clear()
@@ -331,22 +461,22 @@ class Room {
       random: this.random,
     })
     this.players.forEach(player => {
-      player.role = 'guesser'
-      player.team = player.retiredFrom || player.team
-      player.retiredFrom = null
-      player.seenKey = false
-      player.proposal = null
-      player.lastGuessAt = 0
+      if (player.away) player.role = 'guesser'
+      player.seenKey = player.role === 'spymaster'
     })
+    this.clearProposals()
     this.resetTimer()
-    return true
   }
 
   // gameId and turnNumber are what the player was looking at. A click that was
   // on its way while the turn changed must not flip a card.
+  isCurrentTurn(gameId, turnNumber) {
+    return !this.inLobby && gameId === this.game.id && turnNumber === this.game.turnNumber && !this.game.over
+  }
+
   clickTile(player, index, gameId, turnNumber) {
     const game = this.game
-    if (gameId !== game.id || turnNumber !== game.turnNumber || game.over) return false
+    if (!this.isCurrentTurn(gameId, turnNumber)) return false
     if (!Number.isInteger(index) || !game.board[index] || game.board[index].flipped) return false
 
     if (player.role === 'spymaster') {
@@ -363,14 +493,14 @@ class Room {
   }
 
   declareClue(player, word, count) {
-    if (player.role !== 'spymaster' || player.team !== this.game.turn) return false
+    if (this.inLobby || player.role !== 'spymaster' || player.team !== this.game.turn) return false
     if (typeof word !== 'string' || typeof count !== 'string') return false
     return this.game.declareClue(word, count, player.nickname) || true
   }
 
   endTurn(player, gameId, turnNumber) {
     const game = this.game
-    if (gameId !== game.id || turnNumber !== game.turnNumber || game.over) return false
+    if (!this.isCurrentTurn(gameId, turnNumber)) return false
     if (player.team !== game.turn) return false
     if (player.role === 'spymaster') {
       if (this.guessers(game.turn).length > 0) return false
@@ -383,32 +513,47 @@ class Room {
   }
 
   get canGuess() {
-    return !this.game.over && (!!this.game.clue || !this.settings.requireClue)
+    return !this.inLobby && !this.game.over && (!!this.game.clue || !this.settings.requireClue)
   }
 
-  // Makes a move, once the whole team agrees if the room is set to that.
+  // Makes a move. Moves can't be undone, so a player who decides alone has to
+  // propose it first, and then confirm it by proposing it again. If the room is
+  // set to that, the whole team has to agree instead.
   //
   // The team can also come to agree because the last player to disagree left.
-  // That doesn't make the move by itself, since moves can't be undone. Someone
-  // has to confirm it by proposing it again.
+  // That doesn't make the move by itself, someone has to confirm it.
   decide(player, proposal, move) {
-    if (this.consensus === 'consensus' && !this.isUnanimous(proposal)) {
-      const result = this.propose(player, proposal)
-      if (result !== true || !this.isUnanimous(proposal)) return result
+    if (this.canConfirm(player, proposal)) {
+      if (this.now() - player.lastGuessAt < CONFIRM_DELAY) return false
+    } else {
+      const result = this.propose(player, proposal, { hurry: this.decidesAlone(player) })
+      if (result !== true || this.decidesAlone(player) || !this.isUnanimous(proposal)) return result
     }
     move()
     this.afterMove()
     return true
   }
 
+  decidesAlone(player) {
+    return this.consensus === 'single' || this.guessers(player.team).length === 1
+  }
+
+  // Whether proposing the same thing again makes the move, rather than taking
+  // the proposal back.
+  canConfirm(player, proposal = player.proposal) {
+    return this.canGuess && player.team === this.game.turn && player.role === 'guesser'
+      && proposal !== null && player.proposal === proposal
+      && (this.decidesAlone(player) || this.isUnanimous(proposal))
+  }
+
   // Proposing the same thing again takes the proposal back.
-  propose(player, proposal) {
+  propose(player, proposal, { hurry = false } = {}) {
     if (player.proposal === proposal) {
       player.proposal = null
       return true
     }
     const now = this.now()
-    if (now - player.lastGuessAt < this.settings.minGuessDelay) return 'Wait a second before changing your pick.'
+    if (!hurry && now - player.lastGuessAt < this.settings.minGuessDelay) return 'Wait a second before changing your pick.'
     player.proposal = proposal
     player.lastGuessAt = now
     return true
@@ -442,7 +587,7 @@ class Room {
   // The clock waits until the team whose turn it is has a spymaster or a clue.
   resetTimer() {
     this.timedTurn = this.game.turnNumber
-    const running = this.mode === 'timed' && !this.game.over && (this.game.clue || this.spymaster(this.game.turn))
+    const running = this.mode === 'timed' && !this.inLobby && !this.game.over && (this.game.clue || this.spymaster(this.game.turn))
     this.turnEndsAt = running ? this.now() + this.timerSeconds * 1000 : null
   }
 
@@ -468,6 +613,7 @@ class Room {
   // developer tools.
   viewFor(player) {
     const game = this.game
+    const { inLobby } = this
     const isSpymaster = player.role === 'spymaster'
     const seesKey = isSpymaster || game.over
     const seesLinks = team => game.over || (isSpymaster && player.team === team)
@@ -479,9 +625,14 @@ class Room {
     }
 
     return {
-      you: { id: player.id, nickname: player.nickname, team: player.team, role: player.role },
+      you: { id: player.id, nickname: player.nickname, team: player.team, role: player.role,
+        isHost: player === this.host, canChangeRoom: !this.refuseChange(player), canConfirm: this.canConfirm(player) },
       room: {
         name: this.name,
+        inLobby,
+        hostId: this.hostId,
+        teamsLocked: this.teamsLocked,
+        hostOnly: this.hostOnly,
         difficulty: this.difficulty,
         difficultyLocked: this.difficultyLocked,
         mode: this.mode,
@@ -501,22 +652,22 @@ class Room {
         id: game.id,
         turn: game.turn,
         turnNumber: game.turnNumber,
-        over: game.over,
+        over: !inLobby && game.over,
         canGuess: this.canGuess,
         winner: game.winner,
         endReason: game.endReason,
         remaining: { red: game.remaining('red'), blue: game.remaining('blue') },
-        clue: game.clue,
+        clue: inLobby ? null : game.clue,
         guessesUsed: game.guessesUsed,
         guessesAllowed: game.guessesAllowed,
-        clueWords: isSpymaster && player.team === game.turn ? game.clueWords : [],
-        board: game.board.map(tile => ({
+        clueWords: !inLobby && isSpymaster && player.team === game.turn ? game.clueWords : [],
+        board: inLobby ? [] : game.board.map(tile => ({
           word: tile.word,
           flipped: tile.flipped,
           type: typeOf(tile),
           clues: tile.clues.filter(clue => seesLinks(clue.team)),
         })),
-        log: game.log.map(({ tiles, ...entry }) => tiles && seesLinks(entry.team)
+        log: inLobby ? [] : game.log.map(({ tiles, ...entry }) => tiles && seesLinks(entry.team)
           ? { ...entry, words: tiles.map(i => ({ word: game.board[i].word, type: typeOf(game.board[i]) })) }
           : entry),
       },
@@ -531,6 +682,7 @@ class Room {
     return {
       name: this.name,
       hasPassword: this.password !== '',
+      inLobby: this.inLobby,
       turn: this.game.over ? null : teamName(this.game.turn),
       lastActive: secondsSince(Math.max(...this.players.map(player => player.lastActiveAt))),
       players: this.present.map(({ nickname, team, role, connected, lastActiveAt }) =>
@@ -544,11 +696,11 @@ class Room {
   // For JSON.stringify. Contains every secret, so it must never reach a client.
   toJSON() {
     const { name, password, players, nextPlayerId, difficulty, mode, consensus, timerSeconds, timedTurn, score,
-      enabledPacks, customWords, usedWords, nextGameId, game, palette } = this
+      enabledPacks, customWords, usedWords, nextGameId, game, palette, inLobby, hostId, teamsLocked, hostOnly, removed } = this
     return {
       format: SAVE_FORMAT,
       name, password, players, nextPlayerId, difficulty, mode, consensus, timerSeconds, timedTurn, score,
-      enabledPacks, customWords, nextGameId, game,
+      enabledPacks, customWords, nextGameId, game, inLobby, hostId, teamsLocked, hostOnly, removed,
       usedWords: [...usedWords],
       colors: { red: palette.red.name, blue: palette.blue.name },
       timeLeft: this.turnEndsAt === null ? null : this.turnEndsAt - this.now(),
@@ -561,7 +713,8 @@ class Room {
     if (format !== SAVE_FORMAT) return null
     const room = new Room(saved.name, saved.password, settings, cardPacks, options)
     const defaultPacks = room.enabledPacks
-    Object.assign(room, saved)
+    // Rooms saved before there was a lobby were always in a game.
+    Object.assign(room, { inLobby: false }, saved)
     room.game = Game.restore(game)
     room.game.enforceGuessLimit = settings.enforceGuessLimit
     room.usedWords = new Set(usedWords)
@@ -576,6 +729,7 @@ class Room {
       player.disconnectedAt = null
       room.disconnect(player)
     })
+    room.host ?? room.findHost()
     return room
   }
 

@@ -56,22 +56,22 @@ test('the cards a clue was linked to are shown only to the spymaster who gave it
 })
 
 test('spymasters see the key, and everyone does once the game is over', () => {
-  const { room, find, click, giveClue, spymaster, otherSpymaster, guesser } = setUpRoom()
+  const { room, find, giveClue, spymaster, otherSpymaster, guesser, flip } = setUpRoom()
   assert.ok(hiddenTypes(room.viewFor(spymaster)).every(Boolean))
   assert.ok(hiddenTypes(room.viewFor(otherSpymaster)).every(Boolean))
   giveClue()
-  click(guesser, find('death'))
+  flip(guesser, find('death'))
   assert.ok(hiddenTypes(room.viewFor(guesser)).every(Boolean))
 })
 
 test('hard mode hides the assassin from spymasters until the end', () => {
-  const { room, find, click, giveClue, spymaster, otherSpymaster, guesser } = setUpRoom({ difficulty: 'hard' })
+  const { room, find, click, giveClue, spymaster, otherSpymaster, guesser, flip } = setUpRoom({ difficulty: 'hard' })
   click(spymaster, find('death'))
   giveClue()
   for (const player of [spymaster, otherSpymaster]) {
     assert.ok(!JSON.stringify(room.viewFor(player)).includes('"death"'))
   }
-  click(guesser, find('death'))
+  flip(guesser, find('death'))
   assert.equal(room.viewFor(spymaster).game.board.filter(tile => tile.type === 'death').length, 1)
 })
 
@@ -178,10 +178,10 @@ test('nobody can guess or end the turn before the clue', () => {
 })
 
 test('groups who give clues out loud can turn that off', () => {
-  const { room, active, waiting, find, click, endTurn, guesser } = setUpRoom({ requireClue: false, consensus: 'single' })
-  assert.equal(click(guesser, find(active)), true)
+  const { room, active, waiting, find, endTurn, guesser, flip, confirm } = setUpRoom({ requireClue: false, consensus: 'single' })
+  assert.equal(flip(guesser, find(active)), true)
   assert.equal(room.game.log.length, 1)
-  assert.equal(endTurn(guesser), true)
+  assert.equal(confirm(() => endTurn(guesser)), true)
   assert.equal(room.game.turn, waiting)
 })
 
@@ -203,15 +203,15 @@ test('a spymaster without any guessers can end the turn, so that the game is not
 })
 
 test('only the active team can end its turn', () => {
-  const { room, waiting, endTurn, giveClue, guesser, otherGuesser, otherSpymaster, observer } = setUpRoom({ consensus: 'single' })
+  const { room, waiting, endTurn, giveClue, guesser, otherGuesser, otherSpymaster, observer, confirm } = setUpRoom({ consensus: 'single' })
   giveClue()
   for (const player of [otherGuesser, otherSpymaster, observer]) assert.equal(endTurn(player), false)
-  assert.equal(endTurn(guesser), true)
+  assert.equal(confirm(() => endTurn(guesser)), true)
   assert.equal(room.game.turn, waiting)
 })
 
 test('only the active team can flip cards; others can only make suggestions', () => {
-  const { room, active, find, click, giveClue, otherGuesser, observer, guesser } = setUpRoom({ consensus: 'single' })
+  const { room, active, find, click, giveClue, otherGuesser, observer, guesser, flip } = setUpRoom({ consensus: 'single' })
   const tile = find(active)
   giveClue()
   for (const player of [otherGuesser, observer]) {
@@ -219,7 +219,7 @@ test('only the active team can flip cards; others can only make suggestions', ()
     assert.equal(player.proposal, tile)
   }
   assert.equal(room.game.board[tile].flipped, false)
-  click(guesser, tile)
+  flip(guesser, tile)
   assert.equal(room.game.board[tile].flipped, true)
   assert.equal(otherGuesser.proposal, null)
 })
@@ -230,10 +230,10 @@ test('suggestions from the other team can be turned off', () => {
 })
 
 test('a suggestion sent just before the turn changes does not flip a card', () => {
-  const { room, find, click, endTurn, giveClue, guesser, otherGuesser } = setUpRoom({ consensus: 'single' })
+  const { room, find, click, endTurn, giveClue, guesser, otherGuesser, confirm } = setUpRoom({ consensus: 'single' })
   giveClue()
   const seen = [room.game.id, room.game.turnNumber]
-  endTurn(guesser)
+  confirm(() => endTurn(guesser))
   giveClue()
   const death = find('death')
   assert.equal(room.clickTile(otherGuesser, death, ...seen), false)
@@ -247,6 +247,35 @@ test('clicks with a bad card or meant for a previous game are ignored', () => {
   giveClue()
   for (const index of [-1, 25, 1.5, '3', null, undefined, {}, '__proto__']) assert.equal(click(guesser, index), false)
   assert.equal(room.clickTile(guesser, 0, room.game.id - 1, room.game.turnNumber), false)
+})
+
+test('a player who decides alone has to confirm, and a double click is not enough', () => {
+  for (const alone of ['any one teammate', 'the only guesser']) {
+    const { room, clock, active, waiting, find, click, endTurn, giveClue, guesser, guesser2 } = setUpRoom({
+      consensus: alone === 'the only guesser' ? 'consensus' : 'single',
+    })
+    if (alone === 'the only guesser') room.joinTeam(guesser2, 'observers')
+    giveClue()
+    const [tile, other] = [find(active), find('death')]
+    const canConfirm = player => room.viewFor(player).you.canConfirm
+    assert.equal(canConfirm(guesser), false)
+    assert.equal(click(guesser, other), true)
+    assert.equal(click(guesser, tile), true, 'a slip can be corrected right away')
+    assert.equal(click(guesser, tile), false)
+    assert.equal(room.game.board[tile].flipped, false, alone)
+    assert.deepEqual([guesser, guesser2].map(canConfirm), [true, false])
+
+    clock.time += 500
+    assert.equal(click(guesser, tile), true)
+    assert.equal(room.game.board[tile].flipped, true, alone)
+    assert.equal(canConfirm(guesser), false)
+
+    assert.equal(endTurn(guesser), true)
+    assert.equal(room.game.turn, active)
+    clock.time += 500
+    assert.equal(endTurn(guesser), true)
+    assert.equal(room.game.turn, waiting)
+  }
 })
 
 // Whole-team voting
@@ -283,12 +312,13 @@ test('when the last player to disagree goes, the others confirm by tapping again
     'changes team': (room, player) => room.joinTeam(player, room.game.turn === 'red' ? 'blue' : 'red'),
   }
   for (const [how, go] of Object.entries(goes)) {
-    const { room, active, find, click, giveClue, guesser, guesser2 } = setUpRoom({ consensus: 'consensus' })
+    const { room, active, find, click, giveClue, guesser, guesser2, clock } = setUpRoom({ consensus: 'consensus' })
     giveClue()
     const tile = find(active)
     click(guesser, tile)
     go(room, guesser2)
     assert.equal(room.game.board[tile].flipped, false, `nothing flips by itself when a player ${how}`)
+    clock.time += 500
     assert.equal(click(guesser, tile), true)
     assert.equal(room.game.board[tile].flipped, true, how)
   }
@@ -331,6 +361,8 @@ test('starting a new game twice at once only starts one', () => {
   const { id } = room.game
   assert.equal(room.newGame(guesser, id), true)
   assert.equal(room.newGame(otherGuesser, id), false)
+  assert.equal(room.start(guesser, id), true)
+  assert.equal(room.start(otherGuesser, id), false)
   assert.equal(room.game.id, id + 1)
   assert.equal(spymaster.role, 'guesser')
   assert.equal(room.joinTeam(spymaster, 'observers'), true)
@@ -339,20 +371,20 @@ test('starting a new game twice at once only starts one', () => {
 })
 
 test('words are not repeated until the pool runs out', () => {
-  const { room, guesser } = setUpRoom()
+  const { room, guesser, nextGame } = setUpRoom()
   const boardWords = () => room.game.board.map(tile => tile.word)
   const first = boardWords()
   assert.equal(room.viewFor(guesser).packs.unused, 35)
-  room.newGame(guesser, room.game.id)
+  nextGame(guesser)
   assert.ok(boardWords().every(word => !first.includes(word)))
   assert.equal(room.viewFor(guesser).packs.unused, 10)
-  assert.equal(room.newGame(guesser, room.game.id), true)
+  assert.equal(nextGame(guesser), true)
   assert.equal(new Set(boardWords()).size, 25)
   assert.equal(room.viewFor(guesser).packs.unused, 35)
 })
 
 test('a new game needs enough words, and keeps the current game otherwise', () => {
-  const { room, guesser } = setUpRoom()
+  const { room, guesser, nextGame } = setUpRoom()
   const { id } = room.game
   assert.equal(room.viewFor(guesser).packs.unused, 35)
   room.togglePack(guesser, 'Test')
@@ -364,9 +396,9 @@ test('a new game needs enough words, and keeps the current game otherwise', () =
   room.togglePack(guesser, 'Custom')
   room.setCustomWords(guesser, words.slice(0, 30).join('\n'))
   assert.equal(room.viewFor(guesser).packs.total, 32)
-  assert.equal(room.newGame(guesser, id), true)
+  assert.equal(nextGame(guesser), true)
   assert.equal(room.customWords.length, 30, 'custom words carry over to the next game')
-  assert.equal(room.newGame(guesser, room.game.id), true)
+  assert.equal(nextGame(guesser), true)
 })
 
 test('unknown card packs are ignored', () => {
@@ -377,10 +409,10 @@ test('unknown card packs are ignored', () => {
 
 test('a win is added to the score once, however it came about', () => {
   for (const by of ['assassin', 'agents']) {
-    const { room, find, click, giveClue, active, waiting, guesser } = setUpRoom({ consensus: 'single' })
+    const { room, find, click, giveClue, active, waiting, guesser, flip } = setUpRoom({ consensus: 'single' })
     giveClue('unlimited')
-    if (by === 'assassin') click(guesser, find('death'))
-    else for (let i = 0; i < 9; i++) click(guesser, find(active))
+    if (by === 'assassin') flip(guesser, find('death'))
+    else for (let i = 0; i < 9; i++) flip(guesser, find(active))
     click(guesser, find('neutral'))
     const winner = by === 'assassin' ? waiting : active
     assert.deepEqual(room.score, { red: 0, blue: 0, [winner]: 1 }, by)
@@ -435,14 +467,136 @@ test('the timer length is validated, and choosing the same one does not restart 
   assert.equal(room.viewFor(guesser).timeLeft, 60_000)
 })
 
+// Before the game
+////////////////////////////////////////////////////////////////////////////
+
+function setUpLobby() {
+  const room = new Room('Test', '', settings, cardPacks)
+  const [ann, bob, cleo] = ['Ann', 'Bob', 'Cleo'].map(name => room.addPlayer(name, name))
+  for (const [player, team] of [[ann, 'red'], [bob, 'blue'], [cleo, 'red']]) player.team = team
+  return { room, ann, bob, cleo }
+}
+
+test('roles are chosen before the cards are dealt, and nobody sees any card until then', () => {
+  const { room, ann, bob, cleo } = setUpLobby()
+  assert.equal(room.chooseRole(ann, 'red', 'spymaster'), true)
+  assert.match(room.chooseRole(cleo, 'red', 'spymaster'), /Ann is already/)
+  assert.equal(room.chooseRole(ann, 'blue', 'spymaster'), true, 'people can change their mind')
+  assert.equal(room.chooseRole(ann, 'blue', 'guesser'), true)
+  assert.equal(room.chooseRole(ann, 'red', 'spymaster'), true)
+  assert.equal(room.chooseRole(bob, 'purple', 'spymaster'), false)
+  for (const { game } of [ann, bob].map(player => room.viewFor(player))) {
+    assert.deepEqual([game.board, game.log, game.clue], [[], [], null])
+  }
+  assert.equal(room.clickTile(ann, 0, room.game.id, 1), false)
+  assert.equal(room.declareClue(ann, 'HINT', '1'), false)
+
+  assert.equal(room.start(bob, room.game.id), true)
+  assert.deepEqual([ann, bob, cleo].map(player => [player.role, player.seenKey]),
+    [['spymaster', true], ['guesser', false], ['guesser', false]])
+  assert.ok(hiddenTypes(room.viewFor(ann)).every(Boolean))
+  assert.deepEqual(new Set(hiddenTypes(room.viewFor(bob))), nobodySeesTypes)
+  assert.equal(room.chooseRole(ann, 'red', 'guesser'), false, 'not any more')
+})
+
+test('a new game goes back to choosing teams, without the old cards or a clock', () => {
+  const { room, guesser, spymaster, waiting } = setUpRoom({ mode: 'timed' })
+  assert.notEqual(room.viewFor(guesser).timeLeft, null)
+  room.newGame(guesser, room.game.id)
+  assert.equal(room.viewFor(guesser).timeLeft, null)
+  assert.equal(room.chooseRole(spymaster, waiting, 'spymaster'), true)
+  assert.deepEqual(room.viewFor(spymaster).game.board, [])
+  const restored = Room.restore(JSON.parse(JSON.stringify(room)), room.settings, cardPacks)
+  assert.equal(restored.inLobby, true)
+})
+
+test('a spymaster who loses their connection before the game can be replaced, and guesses', () => {
+  const { room, ann, cleo } = setUpLobby()
+  room.chooseRole(ann, 'red', 'spymaster')
+  room.disconnect(ann)
+  assert.equal(room.chooseRole(cleo, 'red', 'spymaster'), true)
+  room.comeBack(ann)
+  assert.deepEqual([ann.team, ann.role], ['red', 'guesser'])
+})
+
+// The host
+////////////////////////////////////////////////////////////////////////////
+
+test('there is always a host, and only they can pass it on', () => {
+  const { room, ann, bob, cleo } = setUpLobby()
+  assert.equal(room.host, ann)
+  assert.match(room.makeHost(bob, bob.id), /Only the host/)
+  assert.equal(room.makeHost(ann, 99), false)
+  assert.equal(room.makeHost(ann, cleo.id), true)
+  assert.equal(room.viewFor(cleo).you.isHost, true)
+  room.disconnect(cleo)
+  assert.equal(room.host, cleo, 'they may be back in a moment')
+  room.leave(cleo)
+  assert.equal(room.host, ann)
+  room.comeBack(cleo)
+  assert.equal(room.host, ann)
+  for (const player of [ann, bob, cleo]) room.leave(player)
+  room.comeBack(bob)
+  assert.equal(room.host, bob)
+})
+
+test('the host can lock the teams, and then move people', () => {
+  const { room, ann, bob, cleo } = setUpLobby()
+  assert.match(room.setLock(bob, 'teamsLocked', true), /Only the host/)
+  for (const [lock, value] of [['players', true], ['teamsLocked', 'yes'], ['teamsLocked', false]]) {
+    assert.equal(room.setLock(ann, lock, value), false)
+  }
+  assert.equal(room.setLock(ann, 'teamsLocked', true), true)
+  for (const result of [room.joinTeam(bob, 'red'), room.chooseRole(bob, 'red', 'guesser'), room.randomizeTeams(bob)]) {
+    assert.match(result, /locked the teams/)
+  }
+  assert.equal(room.chooseRole(cleo, 'red', 'spymaster'), true, 'roles within a team are still free')
+  assert.equal(room.addPlayer('Dora').team, 'observers')
+  assert.match(room.movePlayer(bob, bob.id, 'red'), /Only the host/)
+  assert.equal(room.movePlayer(ann, bob.id, 'purple'), false)
+  assert.equal(room.movePlayer(ann, bob.id, 'red'), true)
+  assert.equal(bob.team, 'red')
+})
+
+test('the host cannot make someone who has seen the key guess', () => {
+  const { room, spymaster, otherSpymaster, active } = setUpRoom()
+  assert.match(room.movePlayer(spymaster, otherSpymaster.id, active), /OtherSpy has seen the key/)
+})
+
+test('the host can keep settings and new games to themselves, even while watching', () => {
+  const { room, ann, bob } = setUpLobby()
+  room.setLock(ann, 'hostOnly', true)
+  room.joinTeam(ann, 'observers')
+  for (const result of [room.start(bob, room.game.id), room.setMode(bob, 'timed'), room.togglePack(bob, 'Tiny')]) {
+    assert.match(result, /Only the host/)
+  }
+  assert.deepEqual([ann, bob].map(player => room.viewFor(player).you.canChangeRoom), [true, false])
+  assert.equal(room.setMode(ann, 'timed'), true)
+  assert.equal(room.start(ann, room.game.id), true)
+})
+
+test('a removed player is gone, and their vote with them', () => {
+  const { room, active, find, click, giveClue, spymaster, guesser, guesser2 } = setUpRoom({ consensus: 'consensus' })
+  guesser2.browserId = 'browser'
+  assert.match(room.removePlayer(guesser, guesser2.id), /Only the host/)
+  assert.equal(room.removePlayer(spymaster, spymaster.id), false)
+  giveClue()
+  click(guesser, find(active))
+  assert.equal(room.removePlayer(spymaster, guesser2.id), true)
+  assert.ok(!room.players.includes(guesser2))
+  assert.equal(room.viewFor(guesser).you.canConfirm, true)
+  assert.deepEqual(room.removed, ['browser'])
+  assert.ok(!JSON.stringify(room.viewFor(spymaster)).includes('browser'))
+})
+
 // Room
 ////////////////////////////////////////////////////////////////////////////
 
 test('difficulty is fixed once a spymaster has seen the key', () => {
-  const { room, guesser, find, click, giveClue } = setUpRoom()
+  const { room, guesser, find, giveClue, flip } = setUpRoom()
   assert.match(room.setDifficulty(guesser, 'hard'), /fixed/)
   giveClue()
-  click(guesser, find('death'))
+  flip(guesser, find('death'))
   assert.equal(room.setDifficulty(guesser, 'hard'), true)
 })
 
@@ -523,14 +677,18 @@ test('a saved room continues exactly where it was', () => {
   assert.deepEqual(after, before, 'including the time left')
 
   assert.equal(restored.newGame(restored.players[1], restored.game.id), true)
+  assert.equal(restored.start(restored.players[1], restored.game.id), true)
   assert.equal(restored.game.id, room.game.id + 1)
 })
 
 test('a saved room copes with changed settings, and a different format is refused', () => {
   const { room } = setUpRoom()
   const saved = { ...JSON.parse(JSON.stringify(room)), enabledPacks: ['Test', 'Gone'], colors: { red: 'gone', blue: 'green' } }
+  // As saved before there were lobbies and hosts.
+  for (const key of ['inLobby', 'hostId', 'teamsLocked', 'hostOnly', 'removed']) delete saved[key]
   const restored = Room.restore(saved, settings, cardPacks)
   assert.deepEqual(restored.enabledPacks, ['Test'])
+  assert.deepEqual([restored.inLobby, restored.hostOnly, restored.host], [false, false, restored.players[0]])
   assert.deepEqual(Room.restore({ ...saved, enabledPacks: ['Gone'] }, settings, cardPacks).enabledPacks, ['Test'])
   assert.deepEqual([restored.palette.red.name, restored.palette.blue.name], ['red', 'green'])
   assert.equal(Room.restore({ ...saved, format: 0 }, settings, cardPacks), null)

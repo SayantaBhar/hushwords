@@ -103,7 +103,7 @@ export function setUpDialogs() {
   document.querySelectorAll('[data-opens]').forEach(button => {
     button.addEventListener('click', () => openDialog($('#' + button.dataset.opens)))
   })
-  document.querySelectorAll('#settings, #help, #invite-dialog').forEach(dialog => {
+  document.querySelectorAll('dialog:not(#message)').forEach(dialog => {
     dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close() })
   })
   $('#message-ok').addEventListener('click', () => answerMessage(true))

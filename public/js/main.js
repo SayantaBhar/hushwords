@@ -5,8 +5,13 @@ import { notify, setUpNotifications } from './notifications.js'
 import { setUpInvite, showInvite } from './invite.js'
 import { keepAwake } from './keep-awake.js'
 import { play, setUpSounds } from './sounds.js'
+import { SPYMASTERS } from './characters.js'
+import { celebrate, clearEffects, REVEAL_TIME, motionReduced, soundDelay } from './effects.js'
+import { forgetPlayers, setUpHost } from './players.js'
+import { introduce, setUpStory } from './story.js'
+import { setUpTips } from './tips.js'
 import {
-  buildBoard, clueText, describeTurn, forgetTextWidths, isMyTurnToClue, render, renderTimer, teamName,
+  buildBoard, clueText, describeTurn, forgetTextWidths, isMyTurnToClue, outcomeOf, render, renderTimer, teamName,
 } from './render.js'
 
 const NICKNAME_KEY = 'hushwords.nickname'
@@ -216,11 +221,13 @@ function showLobby(error = '') {
   document.body.dataset.view = 'lobby'
   delete document.body.dataset.team
   document.body.classList.remove('your-move')
-  hideNewClue()
+  hideNews()
+  forgetPlayers()
   if (wasPlaying) closeDialogs()
   showJoinError({ msg: error })
   const firstEmpty = [$('#nickname'), $('#room')].find(input => !input.value)
   if (firstEmpty) firstEmpty.focus()
+  introduce()
 }
 
 function showJoinError({ msg = '', field = null }) {
@@ -283,10 +290,32 @@ socket.on('gameState', next => {
   if (isMyTurnToClue(next) && !(previous && isMyTurnToClue(previous))) $('#clue-form').reset()
   render(next, previous)
   renderTimer(turnDeadline, next.room.timerSeconds)
-  if (entering) $('#turn-headline').focus({ preventScroll: true })
+  if (entering || next.room.inLobby !== previous?.room.inLobby) {
+    // Not while someone is in the middle of something else, like the settings.
+    if (!document.querySelector('dialog[open]')) $(next.room.inLobby ? '#pregame-title' : '#turn-headline').focus({ preventScroll: true })
+    window.scrollTo(0, 0)
+  }
   if (previous) announceChanges(next, previous)
-  else hideNewClue()
+  else hideNews()
 })
+
+let winnerTimeout = null
+
+function hideNews() {
+  clearTimeout(winnerTimeout)
+  hideNewClue()
+  clearEffects()
+}
+
+// Once everyone has seen the last card.
+function showWinner({ game }, { status, headline }) {
+  const cast = [[SPYMASTERS[game.winner], { mood: 'happy', pose: 'dance' }]]
+  winnerTimeout = setTimeout(() => {
+    play('win')
+    showNewClue({ team: game.winner, title: status, text: headline, cast })
+    if (!document.hidden) celebrate(game.winner)
+  }, motionReduced() ? 0 : REVEAL_TIME[game.endReason])
+}
 
 function announceChanges(next, previous) {
   const { status, headline, detail } = describeTurn(next)
@@ -303,10 +332,22 @@ function announceChanges(next, previous) {
   const sameTurn = previous.game.id === game.id && previous.game.turnNumber === game.turnNumber
   const isNewClue = game.clue && !game.over && !(sameTurn && previous.game.clue)
   const newClueTitle = `New clue for ${teamName(next, game.turn)}`
-  if (isNewClue) showNewClue({ team: game.turn, title: newClueTitle, text: clueText(game.clue) })
-  else if (!game.clue || game.over) hideNewClue()
-  if (isNewClue) play('clue')
-  else if (flipped.length > 0) play(flipped.at(-1).type === flipped.at(-1).team ? 'hit' : 'miss')
+  if (isNewClue) {
+    const cast = [[SPYMASTERS[game.turn], { mood: 'happy' }]]
+    showNewClue({ team: game.turn, title: newClueTitle, text: clueText(game.clue), cast })
+    play('clue')
+  } else if (game.id !== previous.game.id || next.room.inLobby) {
+    hideNews()
+  } else if (game.over && !previous.game.over) {
+    hideNewClue()
+    showWinner(next, { status, headline })
+  } else if (!game.clue) {
+    hideNewClue()
+  }
+  if (flipped.length > 0) {
+    const { type, team } = flipped.at(-1)
+    play({ hit: 'hit', assassin: 'assassin' }[outcomeOf(type, team)] || 'miss', soundDelay())
+  }
 
   if (isMyTurnToClue(next) && !isMyTurnToClue(previous)) {
     notify("It's your turn to give a clue.")
@@ -358,6 +399,7 @@ function removed(reason) {
   showMessage(reason)
 }
 socket.on('afkKicked', () => removed('You were removed from the room because you were away.'))
+socket.on('removed', () => removed('The host removed you from the room.'))
 socket.on('roomClosed', () => removed('This room was closed by the person who runs the site.'))
 
 // Playing
@@ -392,10 +434,14 @@ document.querySelectorAll('#teams .team').forEach(team => {
   team.querySelector('.become-spymaster').addEventListener('click', async e => {
     // This button appears where the Join button was, so ignore a double click.
     if (e.detail > 1) return
+    if (state.room.inLobby) return send('chooseRole', { team: team.dataset.team, role: 'spymaster' })
     const question = "Become your team's spymaster? You'll see who is behind every card, and can't guess until the next game."
     if (await showMessage(question, { ok: 'Show me the key', cancel: 'Cancel' })) send('becomeSpymaster')
   })
+  team.querySelector('.become-guesser').addEventListener('click', () =>
+    send('chooseRole', { team: team.dataset.team, role: 'guesser' }))
 })
+$('#start').addEventListener('click', () => send('start', { gameId: state.game.id }))
 $('#observe').addEventListener('click', () => send('joinTeam', { team: 'observers' }))
 $('#randomize').addEventListener('click', async () => {
   if (await showMessage('Shuffle everyone into new teams? Spymasters stay where they are.', { ok: 'Shuffle', cancel: 'Cancel' })) {
@@ -456,6 +502,14 @@ setUpDialogs()
 setUpNotifications()
 setUpSounds()
 setUpInvite()
+setUpStory()
+setUpTips(() => { if (state) render(state, state) })
+setUpHost({
+  getState: () => state,
+  send,
+  changeSetting,
+  ask: question => showMessage(question, { ok: 'Remove', cancel: 'Cancel' }),
+})
 
 document.fonts.ready.then(() => {
   forgetTextWidths()

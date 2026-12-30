@@ -9,7 +9,20 @@ const team = page => page.evaluate(() => document.body.dataset.team)
 const join = async (page, nickname, button) => {
   await page.getByLabel('Nickname').fill(nickname)
   await page.getByRole('button', { name: button }).click()
+  await expect(page.locator('#teams')).toBeVisible()
+}
+const start = async page => {
+  await page.getByRole('button', { name: 'Start game' }).click()
   await expect(page.locator('#board')).toBeVisible()
+}
+// For players who decide alone: suggest it, and confirm.
+const flip = async (page, index) => {
+  const tile = page.locator('.tile').nth(index)
+  await tile.click()
+  await expect(tile).toHaveClass(/confirmable/)
+  await page.waitForTimeout(450)
+  await tile.click()
+  await expect(tile).toHaveClass(/flipped/)
 }
 
 // Starts a room with a spymaster on each team and a guesser on the team that
@@ -20,6 +33,7 @@ async function setUpGame({ browser }, { nicknames = ['Ann', 'Bob', 'Cleo'], cont
     const page = await (await browser.newContext(contextOptions)).newPage()
     page.on('pageerror', e => errors.push(e.message))
     await page.addInitScript(() => {
+      localStorage.setItem('hushwords.introduced', 'true')
       window.webSockets = []
       window.WebSocket = class extends WebSocket {
         constructor(...args) { super(...args); window.webSockets.push(this) }
@@ -37,9 +51,10 @@ async function setUpGame({ browser }, { nicknames = ['Ann', 'Bob', 'Cleo'], cont
   await join(second, nicknames[1], 'Join room')
   for (const page of [first, second]) {
     await page.getByRole('button', { name: 'Become spymaster' }).click()
-    await page.getByRole('button', { name: 'Show me the key' }).click()
-    await expect(page.locator('#board')).toHaveClass(/key/)
+    await expect(page.getByRole('button', { name: 'Guess instead' })).toBeVisible()
   }
+  await start(first)
+  for (const page of [first, second]) await expect(page.locator('#board')).toHaveClass(/key/)
 
   const active = await first.locator('#turn').getAttribute('data-turn')
   const addGuesser = async nickname => {
@@ -87,18 +102,23 @@ test('a game from the first clue to the assassin', async ({ browser }) => {
   await expect(spymaster.locator('.links').nth(one)).toHaveText('ZZYZX')
   await expect(otherSpymaster.locator('.links').nth(one)).toBeEmpty()
 
-  await guesser.locator('.tile').nth(one).click()
+  await flip(guesser, one)
   await expect(guesser.locator('.tile').nth(one)).toHaveAttribute('data-type', active)
+  await expect(guesser.locator('#board .character')).toHaveCount(0)
   await expect(guesser.locator('#turn-detail')).toHaveText('Guess 2 of 3')
 
-  await guesser.locator('.tile').nth(death).click()
+  await flip(guesser, death)
   await expect(guesser.locator('#turn-headline')).toContainText('wins!')
+  await expect(guesser.locator('.tile').nth(death).locator('.character')).toHaveAttribute('data-name', 'panther')
+  await expect(guesser.locator('#recap-turn')).toContainText('walked into the assassin')
   await expect(guesser.locator('.tile[data-type]')).toHaveCount(25)
 
+  await expect(guesser.locator('#new-clue-text')).toContainText('wins!')
   await guesser.getByRole('button', { name: 'New game' }).click()
+  await expect(spymaster.getByRole('button', { name: 'Become spymaster' })).toBeVisible()
+  await start(spymaster)
   await expect(guesser.locator('.tile[data-type]')).toHaveCount(0)
   await expect(spymaster.locator('.tile[data-type]')).toHaveCount(0)
-  await expect(spymaster.getByRole('button', { name: 'Become spymaster' })).toBeVisible()
   expect(errors).toEqual([])
 })
 
@@ -115,6 +135,7 @@ test('nicknames, clues and custom words are never run as HTML', async ({ browser
   await guesser.getByRole('button', { name: 'Done' }).click()
   await guesser.getByRole('button', { name: 'New game' }).click()
   await guesser.locator('#message-ok').click()
+  await start(guesser)
   await expect(guesser.locator('.word').first()).toHaveText(/^<IMG SRC=\d+>$/)
   await expect(guesser.locator('img')).toHaveCount(0)
   expect(errors).toEqual([])
@@ -134,6 +155,7 @@ test('the whole team has to agree, and can see who it is waiting for', async ({ 
   // Or Playwright would scroll to look for a way around it.
   for (const page of [guesser, second]) await expect(page.locator('#new-clue')).toBeHidden()
   await expect(detail).toContainText('Everyone has to pick the same card')
+  await guesser.evaluate(() => window.scrollTo(0, 0))    // or Playwright would, to get the whole card into view
   const boardTop = async () => (await guesser.locator('#board').boundingBox()).y
   const top = await boardTop()
 
@@ -142,13 +164,15 @@ test('the whole team has to agree, and can see who it is waiting for', async ({ 
   await second.locator('.tile').nth(two).click()
   await expect(detail).toContainText('Your picks differ')
   expect(await boardTop()).toBe(top)
-  await expect(guesser.locator('.flipped')).toHaveCount(0)
+  await expect(guesser.locator('.tile.flipped')).toHaveCount(0)
 
   // Dora's phone locks. Nothing flips until Cleo confirms.
   await second.close()
-  await expect(detail).toContainText(`All agreed on ${word}. Tap it again to confirm`)
+  await expect(detail).toContainText(`Tap ${word} again to flip it`)
   expect(await boardTop()).toBe(top)
-  await expect(guesser.locator('.flipped')).toHaveCount(0)
+  await expect(guesser.locator('.tile.flipped')).toHaveCount(0)
+  await expect(guesser.locator('.tile').nth(one)).toHaveClass(/confirmable/)
+  await guesser.waitForTimeout(450)
   await guesser.locator('.tile').nth(one).click()
   await expect(guesser.locator('.tile').nth(one)).toHaveClass(/flipped/)
 })
@@ -196,6 +220,7 @@ test('an update of the site is noticed even if the connection only goes silent',
   })
   await new Promise(resolve => host.listen(0, resolve))
 
+  await page.addInitScript(() => localStorage.setItem('hushwords.introduced', 'true'))
   await page.goto(`http://localhost:${host.address().port}/`)
   await page.getByLabel('Room name').fill('Den')
   await join(page, 'Ann', 'Create room')
@@ -376,8 +401,7 @@ test('clues, cards and the last seconds make a sound, unless muted', async ({ br
   await expect(guesser.locator('#turn-headline')).toHaveText('QUIBBLE ∞')
   expect(await notes()).toHaveLength(3)
   await expect(guesser.locator('#new-clue')).toBeHidden()
-  await guesser.locator('.tile').nth(mine).click()
-  await expect(guesser.locator('.tile').nth(mine)).toHaveClass(/flipped/)
+  await flip(guesser, mine)
   const [low, high] = await notes()
   expect(high).toBeGreaterThan(low)
 
@@ -385,16 +409,12 @@ test('clues, cards and the last seconds make a sound, unless muted', async ({ br
   await expect(sound).toHaveAttribute('aria-pressed', 'true')
   await sound.click()
   await expect(sound).toHaveAttribute('aria-pressed', 'false')
-  await guesser.waitForTimeout(1000)    // between two guesses
-  await guesser.locator('.tile').nth(another).click()
-  await expect(guesser.locator('.tile').nth(another)).toHaveClass(/flipped/)
+  await flip(guesser, another)
   expect(await notes()).toEqual([])
   await sound.click()
   expect(await notes()).toHaveLength(2)
 
-  await guesser.waitForTimeout(1000)
-  await guesser.locator('.tile').nth(neutral).click()
-  await expect(guesser.locator('.tile').nth(neutral)).toHaveClass(/flipped/)
+  await flip(guesser, neutral)
   const [first, second] = await notes()
   expect(second).toBeLessThan(first)
 
@@ -494,12 +514,12 @@ test('changing your mind between joining and creating still gives a working invi
   await page.getByLabel(/Password/).fill('secret')
   // Both clicks happen before the first reply.
   await page.evaluate(() => document.querySelectorAll('#join-form button').forEach(button => button.click()))
-  await expect(page.locator('#board')).toBeVisible()
+  await expect(page.locator('#teams')).toBeVisible()
   await page.waitForTimeout(300)
   const invite = new URLSearchParams(new URL(page.url()).hash.slice(1))
   expect([invite.get('room'), invite.get('password')]).toEqual([room, 'secret'])
   await page.reload()
-  await expect(page.locator('#board')).toBeVisible()
+  await expect(page.locator('#teams')).toBeVisible()
 })
 
 test('a bad invite link says so and leaves you where you are', async ({ browser }) => {
@@ -567,19 +587,27 @@ test('the board can be played with the keyboard', async ({ browser }) => {
   await guesser.keyboard.press('ArrowDown')
   await expect(guesser.locator('.tile').nth(6)).toBeFocused()
   await guesser.keyboard.press('Enter')
+  await expect(guesser.locator('.tile').nth(6)).toHaveClass(/confirmable/)
+  await guesser.waitForTimeout(450)
+  await guesser.keyboard.press('Enter')
   await expect(guesser.locator('.tile').nth(6)).toHaveClass(/flipped/)
 })
 
 for (const [device, viewport] of Object.entries({ phone: { width: 360, height: 740 }, laptop: { width: 1280, height: 720 } })) {
   test(`every screen is accessible and fits on a ${device}`, async ({ browser }) => {
+    test.slow()
     const contextOptions = { viewport, reducedMotion: 'reduce' }
     const check = async page => {
       const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
       expect(violations.map(({ id, nodes }) => [id, nodes.map(node => [node.html, node.failureSummary])])).toEqual([])
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width)
     }
-    const lobby = await (await browser.newContext(contextOptions)).newPage()
+    const lobby = await (await browser.newContext({ ...contextOptions, storageState: undefined })).newPage()
     await lobby.goto('/')
+    await expect(lobby.locator('#help')).toBeVisible()
+    await lobby.getByText('All the rules').click()
+    await check(lobby)
+    await lobby.getByRole('button', { name: 'Skip' }).click()
     await expect(lobby.getByLabel('Nickname')).toBeVisible()
     await check(lobby)
 
@@ -592,13 +620,17 @@ for (const [device, viewport] of Object.entries({ phone: { width: 360, height: 7
     await spymaster.locator('.tile').nth(own).click()
     await spymaster.getByLabel('Clue', { exact: true }).fill('zzyzx')
     await spymaster.getByRole('button', { name: 'Give clue' }).click()
-    await guesser.locator('.tile').nth(own).click()
-    await expect(guesser.locator('.flipped')).toHaveCount(1)
+    await flip(guesser, own)
+    await expect(guesser.locator('.tile.flipped')).toHaveCount(1)
     await check(spymaster)
 
     // No word may spill over the edge of its card.
-    expect(await guesser.locator('.tile').evaluateAll(tiles => tiles
-      .filter(tile => tile.querySelector('.word').scrollWidth > tile.clientWidth).length)).toBe(0)
+    expect(await guesser.locator('.tile').evaluateAll(tiles => tiles.filter(tile => {
+      const range = document.createRange()
+      range.selectNodeContents(tile.querySelector('.word'))
+      const [word, card] = [range.getBoundingClientRect(), tile.getBoundingClientRect()]
+      return word.left < card.left || word.right > card.right || range.getClientRects().length > word.height / 8
+    }).length)).toBe(0)
 
     for (const [button, dialog] of [['Settings', '#settings'], [/^(How to play|Help)$/, '#help'], ['Invite', '#invite-dialog']]) {
       await guesser.getByRole('button', { name: button }).click()
@@ -607,8 +639,13 @@ for (const [device, viewport] of Object.entries({ phone: { width: 360, height: 7
       await guesser.keyboard.press('Escape')
     }
 
-    await guesser.locator('.tile').nth((await find('death'))[0]).click()
+    await flip(guesser, (await find('death'))[0])
     await expect(guesser.locator('#turn-headline')).toContainText('wins!')
+    await expect(guesser.locator('#new-clue')).toBeVisible()
+    await expect(guesser.locator('#new-clue')).toBeHidden()
+    await check(guesser)
+    await guesser.getByRole('button', { name: 'New game' }).click()
+    await expect(guesser.getByRole('button', { name: 'Start game' })).toBeInViewport({ ratio: 1 })
     await check(guesser)
   })
 }
@@ -640,3 +677,126 @@ for (const [device, viewport] of Object.entries({ phone: { width: 360, height: 7
     expect(errors).toEqual([])
   })
 }
+
+test('newcomers are shown how to play once, and can try it out', async ({ browser }) => {
+  const page = await (await browser.newContext({ storageState: undefined })).newPage()
+  const errors = []
+  page.on('pageerror', e => errors.push(e.message))
+  await page.goto('/')
+  const help = page.locator('#help')
+  await expect(help).toBeVisible()
+  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Next' }).click()
+  await expect(page.locator('#story-title')).toHaveText('Now you guess')
+  const card = page.getByRole('button', { name: 'WAVE' })
+  await card.click()
+  await expect(card).toContainText('Tap again')
+  await card.press('Enter')
+  await expect(page.locator('#story-fox .character')).toHaveAttribute('data-mood', 'happy')
+  await expect(page.locator('#story-text')).toContainText('One of our agents')
+  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Next' }).click()
+  await expect(page.locator('#story-place')).toHaveText('7 of 7')
+
+  await page.getByText('All the rules').click()
+  await expect(page.locator('#rules')).toContainText('belongs to neither team')
+
+  await page.getByRole('button', { name: 'Skip' }).click()
+  await page.reload()
+  await expect(page.getByLabel('Nickname')).toBeFocused()
+  await expect(help).toBeHidden()
+  await page.getByRole('button', { name: 'How to play' }).click()
+  await expect(page.locator('#story-place')).toHaveText('1 of 7')
+  expect(errors).toEqual([])
+})
+
+test('teams and roles are chosen before the game', async ({ browser }) => {
+  const open = async (url, name, button) => {
+    const page = await (await browser.newContext()).newPage()
+    await page.goto(url)
+    if (button === 'Create room') await page.getByLabel('Room name').fill(`Room ${Math.random().toString(36).slice(2, 10)}`)
+    await join(page, name, button)
+    return page
+  }
+  const ann = await open('/', 'Ann', 'Create room')
+  const bob = await open(ann.url(), 'Bob', 'Join room')
+  await expect(ann.locator('#board')).toBeHidden()
+  await expect(ann.locator('#lobby-status')).toContainText('Red and blue still need a spymaster')
+  await ann.getByRole('button', { name: 'Become spymaster' }).click()
+  await expect(bob.locator('#lobby-status')).toContainText('Blue still needs a spymaster')
+  await ann.getByRole('button', { name: 'Guess instead' }).click()
+  await expect(bob.locator('#lobby-status')).toContainText('Red and blue')
+
+  await bob.getByRole('button', { name: 'Start game' }).click()
+  await expect(ann.locator('#board')).toBeVisible()
+  await expect(ann.locator('#turn-headline')).toHaveText('Needs a spymaster')
+})
+
+test('the host can lock teams, move people, pass it on and remove someone', async ({ browser }) => {
+  const { spymaster, otherSpymaster, guesser, active, errors } = await setUpGame({ browser })
+  const host = await spymaster.locator('#teams').getByText('Ann (you)').count() ? spymaster : otherSpymaster
+  await expect(guesser.locator('.manage:visible')).toHaveCount(0)
+  await host.getByRole('button', { name: 'Settings' }).click()
+  await host.getByLabel(/Lock the teams/).check()
+  await host.getByLabel(/Only you can change/).check()
+  await host.getByRole('button', { name: 'Done' }).click()
+  await expect(guesser.locator('.join:visible')).toHaveCount(0)
+  await expect(guesser.getByRole('button', { name: 'New game' })).toBeDisabled()
+  await guesser.getByRole('button', { name: 'Settings' }).click()
+  await expect(guesser.locator('#settings-refused')).toHaveText('Only the host, Ann, can change the settings.')
+  await expect(guesser.getByLabel('Turn timer')).toBeDisabled()
+  await guesser.getByRole('button', { name: 'Done' }).click()
+
+  const manage = async (name, action) => {
+    await host.getByRole('button', { name: `Manage ${name}` }).click()
+    await host.getByRole('button', { name: action }).click()
+  }
+  await manage('Cleo', 'Let them watch')
+  await expect(guesser.locator('#observers')).toContainText('Cleo (you)')
+  await manage('Cleo', `Move to ${active}`)
+  await expect(guesser.locator('body')).toHaveAttribute('data-team', active)
+  await manage('Cleo', 'Remove from the room')
+  await host.getByRole('button', { name: 'Remove', exact: true }).click()
+  await expect(guesser.locator('#message-text')).toHaveText('The host removed you from the room.')
+  await guesser.getByRole('button', { name: 'OK' }).click()
+  await guesser.getByRole('button', { name: 'Join room' }).click()
+  await expect(guesser.locator('#join-error')).toContainText('removed you')
+  await manage('Bob', 'Make them the host')
+  await expect(host.locator('.manage:visible')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('effects leave nothing behind, and there are none for people who prefer less motion', async ({ browser }) => {
+  test.slow()
+  for (const reducedMotion of ['no-preference', 'reduce']) {
+    const { spymaster, guesser, active, find } = await setUpGame({ browser }, { contextOptions: { reducedMotion } })
+    await guesser.evaluate(() => {
+      window.particles = 0
+      new MutationObserver(changes => changes.forEach(({ addedNodes }) => { window.particles += addedNodes.length }))
+        .observe(document.querySelector('#effects'), { childList: true })
+    })
+    await giveClue(spymaster)
+    await expect(guesser.locator('#new-clue')).toBeHidden()
+    await flip(guesser, (await find(active))[0])
+    await flip(guesser, (await find('death'))[0])
+    await expect(guesser.locator('#new-clue')).toBeVisible()
+    await expect(guesser.locator('#new-clue')).toBeHidden()
+    await expect(guesser.locator('#effects > *')).toHaveCount(0, { timeout: 10_000 })
+    await expect(guesser.locator('.tile.turned')).toHaveCount(0)
+    const particles = await guesser.evaluate(() => window.particles)
+    if (reducedMotion === 'reduce') expect(particles).toBe(0)
+    else expect(particles).toBeGreaterThan(50)
+  }
+})
+
+test('tips can be turned off for good', async ({ browser }) => {
+  const { guesser } = await setUpGame({ browser })
+  await expect(guesser.locator('#tip')).toContainText('Your spymaster is thinking')
+  await guesser.getByRole('button', { name: 'Hide tips' }).click()
+  await expect(guesser.locator('#tip')).toBeHidden()
+  await guesser.reload()
+  await expect(guesser.locator('#board')).toBeVisible()
+  await expect(guesser.locator('#tip')).toBeHidden()
+  await guesser.getByRole('button', { name: 'Settings' }).click()
+  await guesser.getByLabel('Show tips for my role').check()
+  await guesser.getByRole('button', { name: 'Done' }).click()
+  await expect(guesser.locator('#tip')).toBeVisible()
+})

@@ -5,7 +5,12 @@ const port = 2100
 module.exports = defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
-  use: { baseURL: `http://localhost:${port}`, trace: 'retain-on-failure' },
+  use: {
+    baseURL: `http://localhost:${port}`,
+    trace: 'retain-on-failure',
+    // Nobody is here for the first time, except where a test says so.
+    storageState: { cookies: [], origins: [{ origin: `http://localhost:${port}`, localStorage: [{ name: 'hushwords.introduced', value: 'true' }] }] },
+  },
   webServer: {
     command: 'node app.js',
     url: `http://localhost:${port}/status`,

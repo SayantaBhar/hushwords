@@ -17,6 +17,8 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/google-fonts/changa.css">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/characters.css">
+  <link rel="stylesheet" href="css/story.css">
   <script src="socket.io/socket.io.js" defer></script>
   <script src="js/main.js" type="module"></script>
 </head>
@@ -69,9 +71,25 @@
     </header>
 
     <main id="play">
+      <section id="pregame" aria-labelledby="pregame-title">
+        <h2 id="pregame-title" tabindex="-1">Choose your side</h2>
+        <p id="lobby-status"></p>
+        <button id="start" class="button primary">Start game</button>
+        <p id="start-note" class="note"></p>
+        <dl>
+          <div><dt>Words</dt><dd id="lobby-words"></dd></div>
+          <div><dt>Turn timer</dt><dd id="lobby-timer"></dd></div>
+          <div><dt>Flipping a card</dt><dd id="lobby-guessing"></dd></div>
+          <div><dt>Difficulty</dt><dd id="lobby-difficulty"></dd></div>
+        </dl>
+        <button class="button" data-opens="settings">Settings</button>
+      </section>
+
       <section id="turn" aria-label="Current turn">
         <div class="side patterned" data-team="red"></div>
         <div class="side patterned" data-team="blue"></div>
+        <div class="mascot" data-team="red" aria-hidden="true"></div>
+        <div class="mascot" data-team="blue" aria-hidden="true"></div>
         <p class="remaining" id="remaining-red"></p>
         <div id="turn-text">
           <p id="turn-status"></p>
@@ -83,6 +101,17 @@
       </section>
 
       <section id="board" aria-label="Board"></section>
+
+      <section id="recap" aria-labelledby="recap-title" hidden>
+        <div class="recap-team" id="recap-winners" aria-hidden="true"></div>
+        <div>
+          <h2 id="recap-title"></h2>
+          <p id="recap-clue"></p>
+          <p id="recap-turn"></p>
+          <p id="recap-length" class="note"></p>
+        </div>
+        <div class="recap-team" id="recap-losers" aria-hidden="true"></div>
+      </section>
 
       <section id="actions" aria-label="Actions">
         <form id="clue-form" hidden>
@@ -111,10 +140,15 @@
           </div>
         </form>
         <div class="buttons">
-          <button id="end-turn" class="button">End turn <span class="marks"></span></button>
+          <button id="end-turn" class="button"><span id="end-turn-text">End turn</span> <span class="marks"></span></button>
           <span class="spacer"></span>
           <button class="button" data-opens="settings">Settings</button>
           <button id="new-game" class="button">New game</button>
+        </div>
+        <div id="tip" hidden>
+          <span id="tip-character"></span>
+          <p id="tip-text"></p>
+          <button id="hide-tips" class="link">Hide tips</button>
         </div>
       </section>
     </main>
@@ -126,14 +160,16 @@
           <ul></ul>
           <button class="button small join"></button>
           <button class="button small become-spymaster"></button>
+          <button class="button small become-guesser">Guess instead</button>
         </div>
         <div class="team" data-team="blue">
           <h2 class="patterned" data-team="blue"><span class="team-name"></span> <span class="wins"></span></h2>
           <ul></ul>
           <button class="button small join"></button>
           <button class="button small become-spymaster"></button>
+          <button class="button small become-guesser">Guess instead</button>
         </div>
-        <div id="observers"></div>
+        <div id="observers"><p>Watching:</p><ul></ul></div>
         <div class="buttons">
           <button id="randomize" class="button small">Shuffle teams</button>
           <button id="observe" class="button small">Just watch</button>
@@ -151,7 +187,13 @@
       <h2 id="settings-title">Settings</h2>
       <button class="button small">Done</button>
     </form>
-    <p id="settings-observer" class="note">You're watching. Join a team to change the settings.</p>
+    <p id="settings-refused" class="note"></p>
+    <fieldset class="setting" id="host-settings">
+      <legend>You are the host</legend>
+      <label><input type="checkbox" id="teams-locked"> Lock the teams: only you can move people</label>
+      <label><input type="checkbox" id="host-only"> Only you can change these settings and start games</label>
+      <p class="note">Press ⋯ next to someone's name to move or remove them, or to make them the host.</p>
+    </fieldset>
     <fieldset id="room-settings">
       <legend class="visually-hidden">Room settings</legend>
 
@@ -209,6 +251,7 @@
 
     <fieldset class="setting">
       <legend>On this device</legend>
+      <label><input type="checkbox" id="tips"> Show tips for my role</label>
       <label><input type="checkbox" id="notifications"> Notify me about new clues</label>
       <p class="note" id="notifications-note" hidden></p>
       <label id="vibration-setting"><input type="checkbox" id="vibration"> Vibrate for new clues and flipped cards</label>
@@ -218,8 +261,27 @@
   <dialog id="help" aria-labelledby="help-title">
     <form method="dialog" class="dialog-header">
       <h2 id="help-title">How to play</h2>
-      <button class="button small">Done</button>
+      <button id="help-done" class="button small">Done</button>
     </form>
+    <section id="story" aria-label="An example game">
+      <div id="story-stage">
+        <div id="story-fox"></div>
+        <div id="story-board"></div>
+        <div id="story-penguin"></div>
+        <p id="story-bubble" aria-hidden="true" hidden></p>
+      </div>
+      <div aria-live="polite">
+        <h3 id="story-title"></h3>
+        <p id="story-text"></p>
+      </div>
+      <div id="story-controls">
+        <button id="story-back" class="button small">Back</button>
+        <span id="story-place"></span>
+        <button id="story-next" class="button small primary">Next</button>
+      </div>
+    </section>
+    <details id="rules">
+    <summary>All the rules</summary>
     <p>Two teams race to find all of their secret agents, hidden behind the 25 words on the board.
       Each team has a spymaster, who can see where everyone is.</p>
     <h3>The spymaster gives a clue</h3>
@@ -230,14 +292,20 @@
     <p>If a spymaster loses their connection, a teammate can take over.</p>
     <h3>The team guesses</h3>
     <p>Guess one card at a time. You get <b>one more guess than the number</b>, and you can stop whenever you like.
-      The room's settings decide whether one tap flips a card, or the whole team has to pick the same one.</p>
-    <ul>
-      <li><b>Your agent:</b> keep guessing.</li>
-      <li><b>A bystander:</b> your turn ends.</li>
-      <li><b>The other team's agent:</b> your turn ends, and you've helped them.</li>
-      <li><b>The assassin:</b> your team loses on the spot.</li>
+      The room's settings decide who flips a card. Either any teammate can: tap a card once to suggest it, and again to
+      confirm. Or the whole team has to pick the same one.</p>
+    <ul class="outcomes">
+      <li><span class="mini-card patterned flipped" data-type="red" aria-hidden="true"></span>
+        <p><b>Your agent:</b> keep guessing.</p></li>
+      <li><span class="mini-card patterned flipped" data-type="neutral" aria-hidden="true"></span>
+        <p><b>A bystander,</b> who belongs to neither team: your turn ends.</p></li>
+      <li><span class="mini-card patterned flipped" data-type="blue" aria-hidden="true"></span>
+        <p><b>The other team's agent:</b> your turn ends, and you've helped them.</p></li>
+      <li><span class="mini-card patterned flipped" data-type="death" aria-hidden="true"></span>
+        <p><b>The assassin:</b> your team loses on the spot.</p></li>
     </ul>
-    <p>The team that goes first has nine agents to find, the other team eight. The first to find them all wins.</p>
+    <p>The team that goes first has nine agents to find, the other team eight. There are seven bystanders and one assassin.
+      The first team to find all of its agents wins.</p>
     <h3>Good to know</h3>
     <ul>
       <li>A clue number of 0 or ∞ gives your team unlimited guesses. Use 0 to say “none of our words are about this”.</li>
@@ -252,6 +320,7 @@
       <a href="https://aweirdimagination.net/~perelman/">Daniel Perelman</a>, and was continued by
       <a href="https://github.com/SayantaBhar">Sayanta Bhar</a>.
       <a href="https://github.com/SayantaBhar/hushwords">View source code</a>.</p>
+    </details>
   </dialog>
 
   <dialog id="invite-dialog" aria-labelledby="invite-title">
@@ -268,6 +337,20 @@
     </div>
   </dialog>
 
+  <dialog id="player-dialog" aria-labelledby="player-name">
+    <form method="dialog" class="dialog-header">
+      <h2 id="player-name"></h2>
+      <button class="button small">Cancel</button>
+    </form>
+    <div id="player-moves">
+      <button class="button" type="button" data-team="red"></button>
+      <button class="button" type="button" data-team="blue"></button>
+      <button class="button" type="button" data-team="observers"></button>
+    </div>
+    <button id="make-host" class="button" type="button">Make them the host</button>
+    <button id="remove-player" class="button" type="button">Remove from the room</button>
+  </dialog>
+
   <dialog id="message" aria-labelledby="message-text">
     <p id="message-text"></p>
     <div class="buttons">
@@ -277,11 +360,15 @@
   </dialog>
 
   <div id="new-clue" popover="manual" aria-hidden="true" hidden>
-    <div id="new-clue-card" class="patterned">
-      <p id="new-clue-title"></p>
-      <p id="new-clue-text"></p>
+    <div id="new-clue-scene">
+      <div id="new-clue-cast"></div>
+      <div id="new-clue-card" class="patterned">
+        <p id="new-clue-title"></p>
+        <p id="new-clue-text"></p>
+      </div>
     </div>
   </div>
+  <div id="effects" aria-hidden="true"></div>
   <div id="toast" role="status" popover="manual" hidden></div>
   <div id="announcer" class="visually-hidden" aria-live="polite"></div>
   <noscript>Hushwords needs JavaScript.</noscript>

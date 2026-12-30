@@ -19,6 +19,17 @@ function wrap(getStorage) {
         fallback.set(key, value)
       }
     },
+    // Whether anything we store will still be there next time.
+    works() {
+      try {
+        const storage = getStorage()
+        storage.setItem('hushwords.test', '1')
+        storage.removeItem('hushwords.test')
+        return true
+      } catch (e) {
+        return false
+      }
+    },
     remove(key) {
       fallback.delete(key)
       try {

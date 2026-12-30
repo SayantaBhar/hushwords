@@ -6,8 +6,12 @@ creates a room and shares the invite link. Everyone plays on their own phone or
 computer.
 
 - Two teams of any size, plus observers
-- Optional turn timer, hard mode and whole-team voting
-- Word lists in many languages, or your own words
+- A lobby before every game, to choose teams and spymasters
+- Tap a card to suggest it and again to confirm, or let the whole team agree
+- A fox and a penguin as the spymasters, and a short playable "How to play"
+- The host can lock the teams and settings, and move or remove players
+- Optional turn timer and hard mode
+- Word lists in English and Bengali, or your own words
 - Reload the page or lose your connection and you keep your place, team and role
 
 ## Running it
@@ -80,6 +84,10 @@ playing.
 | [`server/admin.js`](server/admin.js)       | The admin page, together with [`admin/`](admin)           |
 | [`public/js/main.js`](public/js/main.js)   | Talks to the server and handles input                     |
 | [`public/js/render.js`](public/js/render.js) | Draws the page from the latest state                    |
+| [`public/js/players.js`](public/js/players.js) | The lobby, the player lists and host tools            |
+| [`public/js/characters.js`](public/js/characters.js) | Draws the spymasters and the assassin          |
+| [`public/js/effects.js`](public/js/effects.js) | Turning cards over, confetti and the assassin         |
+| [`public/js/story.js`](public/js/story.js) | The example game in "How to play"                         |
 
 The browser sends small messages such as `clickTile`. After every change, the
 server sends each player a complete `gameState`.
@@ -112,6 +120,7 @@ It was called Clues For Two before. Based on Codenames.plus by [Joooop](https://
 contributions from [Daniel Perelman](https://aweirdimagination.net/~perelman/) and
 [Sayanta Bhar](https://github.com/SayantaBhar).
 
-Skulls background pattern used for assassin tiles is from [Hero Patterns](http://www.heropatterns.com/) licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). (Slightly modified to remove the lines and leave just the skulls.)
+The characters, and everything else that is drawn, were made for Hushwords. They are in
+[`public/js/characters.js`](public/js/characters.js).
 
 [Codenames](https://czechgames.com/en/codenames/) was designed by [Vlaada Chvátil](https://en.wikipedia.org/wiki/Vlaada_Chv%C3%A1til) and published by [Czech Games Edition](https://czechgames.com/).

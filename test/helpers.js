@@ -15,10 +15,13 @@ function setUpRoom(overrides = {}) {
     player.team = team
     return player
   }
+  const spymaster = room.addPlayer('Spy')
+  room.start(spymaster, room.game.id)
   const active = room.game.turn
+  spymaster.team = active
   const waiting = active === 'red' ? 'blue' : 'red'
   const players = {
-    spymaster: join('Spy', active),
+    spymaster,
     guesser: join('Guess', active),
     guesser2: join('Guess2', active),
     otherSpymaster: join('OtherSpy', waiting),
@@ -32,10 +35,22 @@ function setUpRoom(overrides = {}) {
   const now = () => [room.game.id, room.game.turnNumber]
   const click = (player, index) => room.clickTile(player, index, ...now())
   const endTurn = player => room.endTurn(player, ...now())
+  // For players who decide alone.
+  const confirm = move => {
+    const result = move()
+    if (result !== true) return result
+    clock.time += 500
+    return move()
+  }
+  const flip = (player, index) => confirm(() => click(player, index))
+  const nextGame = player => {
+    const result = room.newGame(player, room.game.id)
+    return result === true ? room.start(player, room.game.id) : result
+  }
   const giveClue = (count = '1') => room.declareClue(
     room.game.turn === active ? players.spymaster : players.otherSpymaster, 'HINT', count)
   const find = type => room.game.board.findIndex(tile => tile.type === type && !tile.flipped)
-  return { room, clock, active, waiting, find, click, endTurn, giveClue, ...players }
+  return { room, clock, active, waiting, find, click, endTurn, confirm, flip, nextGame, giveClue, ...players }
 }
 
 // Behaves like server/store.js, but in this process. Share one between servers.
