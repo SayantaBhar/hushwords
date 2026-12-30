@@ -1145,3 +1145,62 @@ test('a team can continue without a teammate who has gone quiet', async ({ brows
     await server.close()
   }
 })
+
+test('the keyboard and screen readers can follow the game', async ({ browser }) => {
+  const { spymaster, guesser, addGuesser, active, find } = await setUpGame({ browser })
+  const second = await addGuesser('Dora')
+  await spymaster.getByRole('button', { name: 'Hide tips' }).press('Enter')
+  await expect(spymaster.locator('#turn-headline')).toBeFocused()
+  await spymaster.getByLabel('Number').selectOption('2')
+  await spymaster.getByLabel('Clue', { exact: true }).fill('zzyzx')
+  await spymaster.getByRole('button', { name: 'Give clue' }).press('Enter')
+  await expect(spymaster.locator('#turn-headline')).toHaveText('ZZYZX 2')
+  await expect(spymaster.locator('#turn-headline')).toBeFocused()
+
+  for (const page of [guesser, second]) await expect(page.locator('#new-clue')).toBeHidden()
+  await guesser.locator('.tile').nth((await find(active))[0]).press('Enter')
+  await expect(second.locator('#announcer')).toContainText('1 of 2 for')
+  await second.locator('.tile').nth((await find(active))[1]).press('Enter')
+  await expect(guesser.locator('#announcer')).toHaveText('Your picks differ')
+  await guesser.waitForTimeout(1000)
+  await guesser.getByRole('button', { name: 'End turn' }).press('Enter')
+  await second.waitForTimeout(1000)
+  await second.getByRole('button', { name: 'End turn' }).press('Enter')
+  await expect(second.locator('#turn-headline')).toHaveText('Waiting for a clue')
+  await expect(second.locator('#turn-headline')).toBeFocused()
+})
+
+test('the key can be told apart in high contrast', async ({ browser }) => {
+  const { spymaster, find, active } = await setUpGame({ browser }, { contextOptions: { forcedColors: 'active' } })
+  const color = async type => spymaster.locator('.tile').nth((await find(type))[0]).evaluate(tile => getComputedStyle(tile).backgroundColor)
+  const colors = [await color('red'), await color('blue'), await color('neutral'), await color('death')]
+  expect(new Set(colors).size, active).toBe(4)
+})
+
+test('very long words and very large text still fit', async ({ browser }) => {
+  const contextOptions = { viewport: { width: 320, height: 568 }, reducedMotion: 'reduce' }
+  const page = await (await browser.newContext(contextOptions)).newPage()
+  await page.goto('/')
+  await page.getByLabel('Room name').fill(`Long ${Math.random().toString(36).slice(2, 8)}`)
+  await join(page, 'WWWWWWWWWWWWWWWW', 'Create room')
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByLabel('Custom').check()
+  await page.getByLabel('English').uncheck()
+  const words = Array.from({ length: 25 }, (_, i) => i % 2 ? `${'M'.repeat(37)}${i + 10}` : `THE QUICK BROWN FOX JUMPS OVER IT ${i}`)
+  await page.locator('#custom-words').fill(words.join('\n'))
+  await page.locator('#custom-words').blur()
+  await expect(page.locator('#custom-words-saved')).toHaveText('25 words saved.')
+  await page.getByRole('button', { name: 'Done' }).click()
+  await start(page)
+  for (const viewport of [{ width: 320, height: 568 }, { width: 844, height: 390 }, { width: 1280, height: 720 }]) {
+    await page.setViewportSize(viewport)
+    expect(await page.locator('.tile').evaluateAll(tiles => tiles.filter(tile => {
+      const [word, card] = [tile.querySelector('.word').getBoundingClientRect(), tile.getBoundingClientRect()]
+      return word.top < card.top || word.bottom > card.bottom || word.left < card.left || word.right > card.right
+        || parseFloat(getComputedStyle(tile.querySelector('.word')).fontSize) < 9
+    }).length), `${viewport.width}`).toBe(0)
+  }
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+})

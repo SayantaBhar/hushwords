@@ -1,5 +1,5 @@
 // What is different on the page in a game for two players.
-import { clueText, plural } from './text.js'
+import { clueText, plural, shorten } from './text.js'
 
 export const isPair = state => state.game.kind === 'pair'
 export const otherTeam = team => team === 'red' ? 'blue' : 'red'
@@ -46,7 +46,7 @@ export function describePairTurn(state) {
   }
   const { proposal } = state.players.find(player => player.id === you.id)
   const confirm = you.canConfirm
-    && (proposal === 'end' ? 'Press End turn again to confirm' : `Tap ${game.board[proposal].word} again to flip it`)
+    && (proposal === 'end' ? 'Press End turn again to confirm' : `Tap ${shorten(game.board[proposal].word)} again to flip it`)
   const found = game.guessesUsed === 0 ? '' : `${plural(game.guessesUsed, 'word', 'words')} found. `
   return you.team === otherTeam(game.turn)
     ? { status: `${giver}'s clue for you`, headline: clueText(game.clue), detail: confirm || `${found}${found ? 'Go on, or end the turn.' : 'Which words does it mean?'}` }

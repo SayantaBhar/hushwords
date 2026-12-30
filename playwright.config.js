@@ -5,6 +5,7 @@ const port = 2100
 module.exports = defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
+  timeout: 60_000,    // several browsers at once can be slow
   use: {
     baseURL: `http://localhost:${port}`,
     trace: 'retain-on-failure',

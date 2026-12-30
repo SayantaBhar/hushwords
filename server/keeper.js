@@ -54,10 +54,16 @@ function createKeeper(store) {
       const deadline = Date.now() + HANDOVER_TIMEOUT
       while (Date.now() < deadline && !await store.get(releasedKey(previous))) await wait(100)
     }
+    return loadRooms()
+  }
+
+  // Fails if the store does, so that a room isn't mistaken for a damaged one.
+  async function loadRooms() {
     const rooms = []
     for (const key of await store.keys(ROOM_PREFIX)) {
+      const saved = await store.get(key)
       try {
-        rooms.push(JSON.parse(await store.get(key)))
+        rooms.push(JSON.parse(saved))
       } catch (e) {
         console.error('Skipping a saved room that cannot be read:', e.message)
       }
@@ -89,6 +95,7 @@ function createKeeper(store) {
     announce,
     hasSuccessor,
     takeOver,
+    loadRooms,
     check,
     release,
     saveRoom: (key, room) => store.set(ROOM_PREFIX + key, JSON.stringify(room), ROOM_SECONDS),

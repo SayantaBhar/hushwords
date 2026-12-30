@@ -17,10 +17,17 @@ const MAX_MESSAGE_BYTES = 512 * 1024    // room for a long custom word list
 const MAX_BROWSER_ID_LENGTH = 64
 const MAX_ROOMS = 500
 const AFK_WARNING_SECONDS = 300
+const MAX_CUSTOM_WORDS_LENGTH = 100_000 // in characters, as on the page
+
+// Wrong passwords for a room, from anyone. This doesn't depend on addresses,
+// which are unknown behind some proxies.
+const PASSWORD_BURST = 20
+const PASSWORDS_PER_SECOND = 0.5
 
 // Each client may send a burst of messages, refilled steadily.
 const MESSAGE_BURST = 40
 const MESSAGES_PER_SECOND = 15
+const CHARACTERS_PER_MESSAGE = 5000    // a long word list counts as many, since everyone gets all of it
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
@@ -31,11 +38,38 @@ const CONTENT_SECURITY_POLICY = [
   "frame-ancestors 'self'",
 ].join('; ')
 
+// Limits how often something may be done: a burst at first, refilled steadily.
+function createAllowance(burst, perSecond) {
+  let left = burst
+  let updatedAt = Date.now()
+  const update = () => {
+    const now = Date.now()
+    left = Math.min(burst, left + (now - updatedAt) / 1000 * perSecond)
+    updatedAt = now
+  }
+  return {
+    has(cost = 1) { update(); return left >= cost },
+    take(cost = 1) { update(); left -= cost },
+  }
+}
+
+// Names without characters that can't be seen, except for those that join
+// letters and emoji. Returns an empty string if nothing can be seen at all.
+function cleanName(text, maxLength) {
+  const name = cleanText(text, Infinity).replace(/(?![\u200c\u200d])[\p{Cc}\p{Cf}\u115f\u1160\u3164\uffa0]/gu, '')
+  return /[^\p{Z}\p{M}\p{C}]/u.test(name) ? cleanText(name, maxLength) : ''
+}
+
+// Never cuts an emoji in half.
+function cleanText(text, maxLength) {
+  return typeof text === 'string' ? text.normalize('NFC').trim().slice(0, maxLength).replace(/[\ud800-\udbff]$/, '').trim().toWellFormed() : ''
+}
+
 // Room names ignore case, and how letters such as the Bengali য় were typed.
 const roomKey = name => name.normalize('NFC').toLowerCase()
 
 // store is optional, see store.js. Without it, a restart ends every game.
-function createServer(settings, { log = console.log, store = null } = {}) {
+function createServer(settings, { log = console.log, store = null, maxRooms = MAX_ROOMS } = {}) {
   const cardPacks = loadCardPacks([...settings.cardPacks, ...settings.additionalCardPacks])
   const defaultWords = new Set(settings.defaultCardPacks.flatMap(name => cardPacks.get(name) || []))
   if (defaultWords.size < BOARD_SIZE) {
@@ -50,6 +84,8 @@ function createServer(settings, { log = console.log, store = null } = {}) {
   const rooms = new Map()     // roomKey(name) -> Room
   const sessions = new Map()  // player token -> { room, player, socket }, for everyone with a seat
                               // socket is null for players who haven't returned since a restart
+
+  const passwordAttempts = new WeakMap()    // room -> allowance, once there was a wrong one
 
   const connectedPlayers = () => [...sessions.values()].filter(({ player }) => player.connected).length
   const logStats = message => log(`[R:${rooms.size} P:${connectedPlayers()}] ${message}`)
@@ -96,19 +132,14 @@ function createServer(settings, { log = console.log, store = null } = {}) {
       if (!hosting && !await becomeHost()) return null
       return {
         rooms: [...rooms.values()].map(room => room.describeForAdmin()),
-        saving: !keeper ? 'off' : savingFailed ? 'failing' : 'ok',
+        saving: !keeper ? 'off' : savingFailed || !loaded ? 'failing' : 'ok',
         uptime: Math.round(process.uptime()),
       }
     },
     closeRoom(name) {
       const room = rooms.get(roomKey(name))
       if (!room) return false
-      room.players.map(player => sessions.get(player.token)).forEach(session => {
-        if (session?.socket?.data.session !== session) return
-        session.socket.data.session = null
-        session.socket.emit('roomClosed')
-      })
-      closeRoom(room)
+      endRoom(room, 'This room was closed by the person who runs the site.')
       return true
     },
   })
@@ -174,6 +205,25 @@ function createServer(settings, { log = console.log, store = null } = {}) {
     logStats(`CLOSED ${JSON.stringify(room.name)}`)
   }
 
+  // For rooms that people may still be in.
+  function endRoom(room, msg) {
+    room.players.map(player => sessions.get(player.token)).forEach(session => {
+      if (session?.socket?.data.session !== session) return
+      session.socket.data.session = null
+      session.socket.emit('roomClosed', { msg })
+    })
+    closeRoom(room)
+  }
+
+  // When the server is full, only rooms that nobody else ever came to make way,
+  // the oldest first. Games go on, even if everyone's phone is locked.
+  function makeRoom() {
+    const alone = [...rooms.values()].filter(room => room.players.length <= 1)
+    const room = alone.find(isDeserted) || alone[0]
+    if (room) endRoom(room, 'This room was closed because the server is full, and nobody else had joined it.')
+    return !!room
+  }
+
   const isDeserted = room => room.players.every(player => !player.connected)
 
   // Saving games
@@ -189,6 +239,7 @@ function createServer(settings, { log = console.log, store = null } = {}) {
   let handover = null             // the promise of a startHosting or stopHosting that is going on
   let checking = false
   let savingFailed = false
+  let loaded = true               // false while there may still be saved games to load
   keeper?.announce().catch(() => {})   // the store reports its own problems
 
   // Resolves to whether this server is the host. Stray connections to a server
@@ -205,9 +256,11 @@ function createServer(settings, { log = console.log, store = null } = {}) {
         const saved = await keeper.takeOver({ onlyIfFree: replaced })
         if (!saved) return
         saved.forEach(restoreRoom)
+        loaded = true
         logStats('RESTORED SAVED ROOMS')
       } catch (e) {
         if (replaced) return
+        loaded = false    // keepSaving() tries again
         console.error('Starting without the saved games:', e.message)
       }
       hosting = true
@@ -219,7 +272,8 @@ function createServer(settings, { log = console.log, store = null } = {}) {
   function restoreRoom(saved) {
     try {
       const room = Room.restore(saved, settings, cardPacks)
-      if (!room) return
+      if (!room || rooms.has(roomKey(room.name))) return
+      room.players.forEach(player => room.viewFor(player))    // fails if anything is missing
       rooms.set(roomKey(room.name), room)
       room.players.forEach(player => sessions.set(player.token, { room, player, socket: null }))
     } catch (e) {
@@ -273,6 +327,11 @@ function createServer(settings, { log = console.log, store = null } = {}) {
         replaced = true
         return await stopHosting()
       }
+      if (!loaded) {
+        (await keeper.loadRooms()).forEach(restoreRoom)
+        loaded = true
+        logStats('RESTORED SAVED ROOMS')
+      }
       if (status === 'reset') rooms.forEach(room => unsaved.add(room))
       await saveRooms()
       savingFailed = false
@@ -292,16 +351,7 @@ function createServer(settings, { log = console.log, store = null } = {}) {
   io.on('connection', socket => {
     if (!hosting) becomeHost().then(isHost => { if (!isHost) socket.conn.close() })
 
-    let allowance = MESSAGE_BURST
-    let allowanceUpdatedAt = Date.now()
-    function overLimit() {
-      const now = Date.now()
-      allowance = Math.min(MESSAGE_BURST, allowance + (now - allowanceUpdatedAt) / 1000 * MESSAGES_PER_SECOND)
-      allowanceUpdatedAt = now
-      if (allowance < 1) return true
-      allowance--
-      return false
-    }
+    const allowance = createAllowance(MESSAGE_BURST, MESSAGES_PER_SECOND)
 
     // handler(data) returns the reply for the client. Clients can send
     // anything, so a handler that throws must not take the server down.
@@ -309,7 +359,9 @@ function createServer(settings, { log = console.log, store = null } = {}) {
       socket.on(event, async (...args) => {
         const reply = typeof args.at(-1) === 'function' ? args.pop() : () => {}
         const data = args[0] && typeof args[0] === 'object' ? args[0] : {}
-        if (overLimit()) return reply({ ok: false, msg: 'Too many requests, slow down a little.' })
+        const cost = 1 + (typeof data.text === 'string' ? Math.floor(data.text.length / CHARACTERS_PER_MESSAGE) : 0)
+        if (!allowance.has(cost)) return reply({ ok: false, msg: 'Too many requests, slow down a little.' })
+        allowance.take(cost)
         if (!hosting && (!await becomeHost() || !socket.connected)) return
         try {
           reply(handler(data))
@@ -339,12 +391,11 @@ function createServer(settings, { log = console.log, store = null } = {}) {
     }
 
     function readCredentials(data) {
-      const text = (value, maxLength) => typeof value === 'string' ? value.normalize('NFC').trim().slice(0, maxLength) : ''
       return {
-        nickname: text(data.nickname, MAX_NICKNAME_LENGTH),
-        roomName: text(data.room, MAX_ROOM_LENGTH),
-        password: text(data.password, MAX_PASSWORD_LENGTH),
-        browserId: text(data.browserId, MAX_BROWSER_ID_LENGTH) || null,
+        nickname: cleanName(data.nickname, MAX_NICKNAME_LENGTH),
+        roomName: cleanName(data.room, MAX_ROOM_LENGTH),
+        password: cleanText(data.password, MAX_PASSWORD_LENGTH),
+        browserId: cleanText(data.browserId, MAX_BROWSER_ID_LENGTH) || null,
       }
     }
 
@@ -358,11 +409,7 @@ function createServer(settings, { log = console.log, store = null } = {}) {
         if (socket.data.session?.room === existing) return { ok: true }
         return { ok: false, field: 'room', msg: 'That room already exists. Join it, or pick another name.' }
       }
-      if (rooms.size >= MAX_ROOMS) {
-        const deserted = [...rooms.values()].find(isDeserted)
-        if (!deserted) return { ok: false, msg: 'The server is full. Try again later.' }
-        closeRoom(deserted)
-      }
+      if (rooms.size >= maxRooms && !makeRoom()) return { ok: false, msg: 'The server is full. Try again later.' }
       if (socket.data.session) leaveRoom(socket.data.session, 'LEFT')
       const kind = ROOM_OPTIONS.kind.includes(data.kind) ? data.kind : settings.kind
       const room = new Room(roomName, password, settings, cardPacks, { kind })
@@ -380,7 +427,16 @@ function createServer(settings, { log = console.log, store = null } = {}) {
       if (!room) {
         return { ok: false, field: 'room', msg: 'There is no room with that name. Check the spelling, or create it.' }
       }
-      if (room.password.normalize('NFC') !== password) return { ok: false, field: 'password', msg: 'Wrong password.' }
+      // Not even the right one, or guessing would go on. Those who were here before don't have to wait.
+      const attempts = passwordAttempts.get(room) || createAllowance(PASSWORD_BURST, PASSWORDS_PER_SECOND)
+      if (room.password && !room.seatOf(browserId) && !attempts.has()) {
+        return { ok: false, field: 'password', msg: 'Too many wrong passwords for this room. Try again in a few seconds.' }
+      }
+      if (room.password.normalize('NFC') !== password) {
+        attempts.take()
+        passwordAttempts.set(room, attempts)
+        return { ok: false, field: 'password', msg: 'Wrong password.' }
+      }
       if (browserId && room.removed.includes(browserId)) return { ok: false, msg: 'The host removed you from this room.' }
       if (socket.data.session?.room === room) return { ok: true }    // pressing the button twice
 
@@ -454,7 +510,8 @@ function createServer(settings, { log = console.log, store = null } = {}) {
     onAction('setTimer', (room, player, { seconds }) => room.setTimer(player, seconds))
     onAction('colorChange', (room, player, { team, name }) => room.setColor(player, team, name))
     onAction('changeCards', (room, player, { pack, enabled }) => room.togglePack(player, pack, enabled))
-    onAction('customWords', (room, player, { text }) => room.setCustomWords(player, text), session => {
+    onAction('customWords', (room, player, { text }) => text?.length > MAX_CUSTOM_WORDS_LENGTH
+      ? 'That is too much text for a word list.' : room.setCustomWords(player, text), session => {
       const { room } = session
       room.players.filter(player => player.connected).forEach(player => {
         sessions.get(player.token).socket.emit('customWords', { words: room.customWords, savedBy: session.player.id })
@@ -475,7 +532,12 @@ function createServer(settings, { log = console.log, store = null } = {}) {
   function sweep() {
     const now = Date.now()
     rooms.forEach(room => {
-      if (room.tick()) updateRoom({ room })
+      try {
+        if (room.tick()) updateRoom({ room })
+      } catch (e) {
+        console.error(`Closing ${JSON.stringify(room.name)}, which is damaged:`, e)
+        return endRoom(room, 'Something went wrong in this room, so it was closed. You can create it again.')
+      }
       const lastSeen = Math.max(...room.players.map(player => player.disconnectedAt))
       if (isDeserted(room) && now - lastSeen > settings.emptyRoomGrace * 1000) closeRoom(room)
     })
@@ -495,7 +557,7 @@ function createServer(settings, { log = console.log, store = null } = {}) {
       if (secondsLeft < 0) {
         socket.emit('afkKicked')
         leaveRoom(session, 'AFK KICKED FROM')
-      } else if (secondsLeft < AFK_WARNING_SECONDS && !player.afkWarned) {
+      } else if (secondsLeft < Math.min(AFK_WARNING_SECONDS, settings.timeout / 2) && !player.afkWarned) {
         player.afkWarned = true
         socket.emit('afkWarning')
       }

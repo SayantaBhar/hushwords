@@ -107,6 +107,69 @@ test('a client that floods the server is throttled', async () => {
   assert.ok(replies.filter(reply => reply.ok).length < 60)
 })
 
+test('guessing the password of a room is slow, also with new connections', async () => {
+  const [ann, bob] = [await connect(), await connect()]
+  await ann.send_('createRoom', credentials('Ann'))
+  await bob.send_('joinRoom', credentials('Bob', { browserId: 'b' }))
+  for (let i = 0; i < 25; i++) {
+    const eve = await connect()
+    const { field, msg } = await eve.send_('joinRoom', credentials('Eve', { password: `guess ${i}` }))
+    assert.equal(field, 'password')
+    if (i >= 21) assert.match(msg, /Too many wrong passwords/)
+  }
+  const eve = await connect()
+  assert.match((await eve.send_('joinRoom', credentials('Eve'))).msg, /Too many/, 'the right one does not give itself away')
+  const again = await connect()
+  assert.equal((await again.send_('joinRoom', credentials('Bob', { browserId: 'b' }))).ok, true, 'players can come back')
+  await new Promise(resolve => setTimeout(resolve, 4500))
+  assert.equal((await eve.send_('joinRoom', credentials('Eve'))).ok, true, 'and others after a moment')
+})
+
+test('a full server only closes rooms that nobody else came to', async () => {
+  await server.close()
+  server = createServer(defaults, { log() {}, maxRooms: 3 })
+  await new Promise(resolve => server.httpServer.listen(0, resolve))
+  url = `http://localhost:${server.httpServer.address().port}`
+  const create = async room => {
+    const client = await connect()
+    client.on('roomClosed', ({ msg }) => { client.closed = msg })
+    return Object.assign(client, { reply: await client.send_('createRoom', credentials('Ann', { room })) })
+  }
+  const friends = await create('Friends')
+  const bob = await connect()
+  await bob.send_('joinRoom', credentials('Bob', { room: 'Friends' }))
+  friends.close()
+  bob.close()
+  const first = await create('First')
+  const others = []
+  for (let i = 0; i < 5; i++) others.push(await create(`Flood ${i}`))
+  assert.ok(others.every(({ reply }) => reply.ok))
+  await until(() => first.closed)
+  assert.match(first.closed, /server is full/)
+  const cleo = await connect()
+  assert.equal((await cleo.send_('joinRoom', credentials('Cleo', { room: 'Friends' }))).ok, true)
+})
+
+test('a long word list counts as many messages', async () => {
+  const ann = await connect()
+  await ann.send_('createRoom', credentials('Ann'))
+  assert.match((await ann.send_('customWords', { text: 'x'.repeat(100_001) })).msg, /too much text/)
+  const replies = await Promise.all(Array.from({ length: 5 }, () => ann.send_('customWords', { text: 'word,'.repeat(20_000) })))
+  assert.ok(replies.filter(({ ok }) => ok).length <= 1)
+})
+
+test('names can be seen, and are not cut in the middle of an emoji', async () => {
+  const ann = await connect()
+  assert.equal((await ann.send_('createRoom', credentials('\u200b\u200e'))).field, 'nickname')
+  assert.equal((await ann.send_('createRoom', credentials('\u200d'))).field, 'nickname')
+  assert.equal((await ann.send_('createRoom', credentials('A\u200bnn', { room: 'x'.repeat(19) + '🦊' }))).ok, true)
+  assert.equal(ann.state.you.nickname, 'Ann')
+  assert.equal(ann.state.room.name, 'x'.repeat(19))
+  const bob = await connect()
+  await bob.send_('joinRoom', credentials('👩‍🚀 ক্‌ষ', { room: 'x'.repeat(19) }))
+  assert.equal(bob.state.you.nickname, '👩‍🚀 ক্‌ষ', 'some invisible characters matter')
+})
+
 test('a player who loses their connection keeps their place', async () => {
   const [ann, bob] = [await connect(), await connect()]
   await ann.send_('createRoom', credentials('Ann'))
@@ -288,6 +351,16 @@ test('idle players are warned, then removed, unless they do something', async ()
   }
   assert.deepEqual(events, ['afkWarning', 'afkKicked'])
   await until(() => bob.state.players.length === 1)
+})
+
+test('active players are not warned, even if the limit is short', async () => {
+  await server.close()
+  await start({ timeout: 60 })
+  const ann = await connect()
+  ann.on('afkWarning', () => { ann.warned = true })
+  await ann.send_('createRoom', credentials('Ann'))
+  await new Promise(resolve => setTimeout(resolve, 2500))
+  assert.equal(ann.warned, undefined)
 })
 
 test('coming back does not count as doing something, unless the page was in use', async () => {
@@ -584,4 +657,40 @@ test('a saved room that is damaged does not affect the others', async t => {
   store.values.set('hushwords:room:worse', '{"format":1}')
   await start({}, store)
   await assertAnnIsBack(ann.token, boardWords(ann))
+})
+
+test('saved games are loaded once the store is back', async t => {
+  t.mock.method(console, 'error', () => {})
+  const store = await startSaving()
+  const ann = await playSaved(store)
+  await server.close()
+  await start({}, store)
+  store.broken = true
+  const early = await connect()
+  assert.equal((await early.send_('resume', { token: ann.token })).ok, false)
+  store.broken = false
+  for (let i = 0; i < 50 && await status() !== '{"players":0,"rooms":1}'; i++) await new Promise(resolve => setTimeout(resolve, 100))
+  await assertAnnIsBack(ann.token, boardWords(ann))
+})
+
+test('a damaged game cannot take the server down', async t => {
+  t.mock.method(console, 'error', () => {})
+  const store = await startSaving()
+  const ann = await playSaved(store)
+  await server.close()
+  const saved = savedRoom(store)
+  const damaged = change => {
+    const copy = structuredClone(saved)
+    copy.players.forEach(player => { player.token += change.name })
+    change(copy)
+    store.values.set(`hushwords:room:${change.name}`, JSON.stringify({ ...copy, name: change.name, mode: 'timed', timeLeft: 100 }))
+  }
+  damaged(function noLog({ game }) { delete game.log })
+  damaged(function noBoard({ game }) { game.board = null })
+  damaged(function noScore(room) { room.score = null })
+  damaged(function oddClueWords({ game }) { game.clueWords = 5 })
+  await start({}, store)
+  const again = await assertAnnIsBack(ann.token, boardWords(ann))
+  await new Promise(resolve => setTimeout(resolve, 2500))
+  assert.equal((await again.send_('active')).ok, true)
 })

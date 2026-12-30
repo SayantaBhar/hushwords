@@ -101,6 +101,7 @@ async function enterRoom(event, credentials) {
 socket.on('session', ({ token, room, idleLimit: limit }) => {
   idleLimit = limit
   const credentials = [requested, session].find(known => known && roomKey(known.room) === roomKey(room))
+    || requested || session    // the server may have changed the name a little
   saveSession({ ...credentials, room, token })
   requested = null
   history.replaceState(null, '', inviteLink())
@@ -292,12 +293,16 @@ socket.on('gameState', next => {
   const entering = document.body.dataset.view !== 'game'
   document.body.dataset.view = 'game'
   if (isMyTurnToClue(next) && !(previous && isMyTurnToClue(previous))) $('#clue-form').reset()
+  const focused = document.activeElement
   render(next, previous)
+  keepFocus(focused)
   clearTimeout(skipTimeout)
   if (next.you.skipIn > 0) {
     skipTimeout = setTimeout(() => {
       next.you.skipIn = 0
-      if (state === next) render(next, next)
+      if (state !== next) return
+      render(next, next)
+      announce(`You can ${$('#skip').textContent.replace('Continue', 'continue')}.`)
     }, next.you.skipIn)
   }
   renderTimer(turnDeadline, next.room.timerSeconds)
@@ -312,6 +317,14 @@ socket.on('gameState', next => {
 
 let endingTimeout = null
 let skipTimeout = null    // until we may continue without a teammate
+
+// When what someone just used goes away, as the clue form does, so would their
+// place on the page.
+function keepFocus(element) {
+  if (!element.closest('#play') || document.querySelector('dialog[open]')) return
+  if (!element.disabled && element.getClientRects().length > 0) return
+  $(state.room.inLobby ? '#pregame-title' : '#turn-headline').focus({ preventScroll: true })
+}
 
 function hideNews() {
   clearTimeout(endingTimeout)
@@ -340,6 +353,7 @@ function announceChanges(next, previous) {
   const results = flipped.map(({ word, type }) =>
     `${word}: ${{ neutral: 'bystander', death: 'assassin', gold: 'gold' }[type] || `${next.teams[type].name} agent`}.`)
   if (headline !== before.headline || status !== before.status) results.push(`${status}: ${headline}. ${detail}`)
+  else if (detail !== before.detail) results.push(detail)    // such as who is still to vote
   if (results.length > 0) announce(results.join(' '))
 
   const { game } = next
@@ -382,6 +396,7 @@ setInterval(() => {
   const before = secondsLeft
   secondsLeft = Math.ceil((turnDeadline - performance.now()) / 1000)
   if (secondsLeft !== before && secondsLeft > 0 && secondsLeft <= LAST_SECONDS && !document.hidden) play('tick')
+  if (secondsLeft !== before && secondsLeft === LAST_SECONDS) announce(`${LAST_SECONDS} seconds left.`)
 }, 250)
 
 // Not forever, or a phone that was put down would run out of battery.
@@ -415,7 +430,7 @@ function removed(reason) {
 }
 socket.on('afkKicked', () => removed('You were removed from the room because you were away.'))
 socket.on('removed', () => removed('The host removed you from the room.'))
-socket.on('roomClosed', () => removed('This room was closed by the person who runs the site.'))
+socket.on('roomClosed', ({ msg }) => removed(msg))
 
 // Playing
 ////////////////////////////////////////////////////////////////////////////

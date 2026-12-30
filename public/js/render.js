@@ -4,7 +4,7 @@ import { bump, revealCard, revealRest, shakeCard } from './effects.js'
 import { actingTeam, describePairTurn, guessingTeam, isPair, pairMood, partner, partnerName } from './pair.js'
 import { renderHost, renderLobby, renderPlayers } from './players.js'
 import { bestClue, turningPoint, turnsOf } from './recap.js'
-import { capitalize, clueText, plural } from './text.js'
+import { capitalize, clueText, plural, shorten } from './text.js'
 import { renderTip } from './tips.js'
 
 const TEAMS = ['red', 'blue']
@@ -154,13 +154,13 @@ function describeVote(state) {
   const voters = votersOf(state)
   const mine = findYou(state).proposal
   if (state.you.canConfirm && mine === 'end') return 'Press End turn again to confirm'
-  if (state.you.canConfirm) return `Tap ${game.board[mine].word} again to flip it`
+  if (state.you.canConfirm) return `Tap ${shorten(game.board[mine].word)} again to flip it`
   if (room.consensus === 'single') return null
   if (isMyTurnToGuess(state) && findYou(state).skipped) return 'Your team continues without you, until you pick a card'
   const votes = voters.filter(voter => voter.proposal !== null)
   if (votes.length === 0) return null
 
-  const name = proposal => proposal === 'end' ? 'ending the turn' : game.board[proposal].word
+  const name = proposal => proposal === 'end' ? 'ending the turn' : shorten(game.board[proposal].word)
   const picks = new Set(votes.map(voter => voter.proposal))
   if (picks.size > 1) return `${isMyTurnToGuess(state) ? 'Your' : 'Their'} picks differ`
   const [pick] = picks
@@ -258,7 +258,10 @@ function renderBoard(state, previous) {
     if (word.textContent !== tile.word) word.textContent = cover.textContent = tile.word
     button.style.setProperty('--width', textWidth(tile.word))
     button.style.setProperty('--i', index)
-    button.classList.toggle('wide', textWidth(tile.word) > WIDE)
+    const isLong = tile.word.length > LONG
+    button.classList.toggle('long', isLong)
+    button.classList.toggle('wide', !isLong && textWidth(tile.word) > WIDE)
+    button.classList.toggle('lines', !isLong && /\s/.test(tile.word))
     const isAssassin = tile.flipped && tile.type === 'death'
     if (!!assassin.firstChild !== isAssassin) assassin.replaceChildren(...isAssassin ? [character('panther')] : [])
     if (justFlipped || justEnded) {
@@ -318,6 +321,7 @@ function suggestionMarks(state, players) {
 // size. The stylesheet uses it to fit every word on its card.
 // Measured at a typical size, because system fonts are spaced differently when large.
 const MEASURING_SIZE = 20
+const LONG = 16     // in letters, only for custom words: these are split over several lines
 const WIDE = 4.6    // words that would get tiny on a phone, unless they are condensed
 const canvas = document.createElement('canvas').getContext('2d')
 let widths = new Map()

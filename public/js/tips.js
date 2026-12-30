@@ -16,10 +16,13 @@ export function tipFor(state) {
   if (you.team === 'observers') return 'You can tap cards while you watch. Your “help” is marked with a 😈.'
   if (you.role === 'spymaster') {
     if (!mine) return 'Use the time to look for two or three of your words that go together.'
+    if (!game.clue && room.difficulty === 'hard') return 'You can’t see who the assassin is, so any card that isn’t yours may be the one.'
     if (!game.clue) return 'A safe clue for two beats a risky one for four. Check it against the assassin before you send it.'
     return 'Keep a straight face! Your team may only learn from your clue, not from your reactions.'
   }
-  if (!mine) return game.clue ? 'Listen in: what the other team says may give away where their agents are.' : 'Which of your earlier clues still have cards left to find?'
+  if (!mine) return game.clue ? 'Listen in: what the other team says may give away where their agents are.'
+    : game.log.some(({ event, team }) => event === 'clue' && team === you.team) ? 'Which of your earlier clues still have cards left to find?'
+      : 'The other team goes first. Their spymaster is thinking of a clue.'
   if (!game.clue) return 'Your spymaster is thinking. Remember: the number says how many cards the clue is for.'
   if (game.clue.count === '0') return 'Zero means that none of your cards have to do with this word. Stay away from those that do.'
   if (game.clue.count === 'unlimited') return 'No limit this time. Go back to earlier clues as well, and stop when you are unsure.'
@@ -57,5 +60,8 @@ export function setUpTips(update) {
   }
   $('#tips').checked = !hidden()
   $('#tips').addEventListener('change', e => show(e.target.checked))
-  $('#hide-tips').addEventListener('click', () => show(false))
+  $('#hide-tips').addEventListener('click', () => {
+    show(false)
+    $('#turn-headline').focus({ preventScroll: true })    // the button is gone
+  })
 }

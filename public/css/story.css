@@ -113,7 +113,7 @@ button.mini-card { outline: 3px solid var(--focus); outline-offset: 1px; cursor:
   #story-stage { grid-template-rows: 1fr 3.5rem; height: 12.5rem; }
   #story-board .mini-card { height: 2.35rem; }
   :is(#story-fox, #story-penguin) .character { width: 4rem; }
-  #story-bubble { bottom: 1.25rem; left: 5.25rem; }
+  #story-bubble { bottom: 1.25rem; left: 5rem; padding: .15rem .5rem; font-size: .875rem; }
 }
 @media (min-width: 40.01rem) and (max-height: 32rem) {
   #help { width: min(56rem, 100% - 2rem); }
