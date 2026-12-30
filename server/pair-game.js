@@ -41,11 +41,13 @@ class PairGame extends Game {
 
   // The gold words on one player's key that are still to be found.
   remaining(team) {
-    return this.board.filter(tile => tile.key[team] === 'gold' && !tile.flipped).length
+    return this.board.filter(tile => tile.key[team] === 'gold' && (!tile.flipped || tile.type === 'death')).length
   }
 
+  // A word that turned out to be an assassin was never found, even if it is
+  // gold on the other key.
   get goldLeft() {
-    return this.board.filter(tile => Object.values(tile.key).includes('gold') && !tile.flipped).length
+    return this.board.filter(tile => Object.values(tile.key).includes('gold') && (!tile.flipped || tile.type === 'death')).length
   }
 
   get won() {

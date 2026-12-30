@@ -70,6 +70,28 @@ test('the assassin ends the game for both', () => {
   assert.deepEqual([game.over, game.won, game.endReason], [true, false, 'assassin'])
 })
 
+test('a gold word that turned out to be an assassin was not found', () => {
+  const game = newGame()
+  const guesser = other(game.turn)
+  game.flipTile(find(game, 'death', 'gold'), 'A')
+  assert.deepEqual([game.endReason, game.goldLeft, game.remaining(guesser)], ['assassin', 14, 8])
+})
+
+test('every turn is in the recap, also when one player gives all the clues', async () => {
+  const { turnsOf } = await import('../public/js/recap.js')
+  const game = newGame()
+  const giver = game.turn
+  game.board.filter(tile => tile.key[other(giver)] === 'gold').forEach(tile => { tile.flipped = true })
+  game.declareClue('HINT', '1')
+  game.flipTile(find(game, 'neutral'), 'A')
+  assert.equal(game.turn, giver)
+  game.endTurn('time')
+  game.declareClue('HINT', '1')
+  game.endTurn('player')
+  assert.deepEqual(turnsOf(game.log).map(({ clue, flips, end }) => [!!clue, flips.length, end]),
+    [[true, 1, null], [false, 0, 'time'], [true, 0, 'player']])
+})
+
 test('the game is lost when the turns run out', () => {
   const game = newGame()
   for (let i = 0; i < TURNS - 1; i++) game.endTurn('player')

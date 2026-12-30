@@ -14,7 +14,7 @@ import {
   buildBoard, describeTurn, forgetTextWidths, isMyTurnToClue, outcomeOf, render, renderTimer, teamName,
 } from './render.js'
 import { actingTeam, isPair, pairMood, partnerName } from './pair.js'
-import { clueText } from './text.js'
+import { clueText, roomKey } from './text.js'
 
 const NICKNAME_KEY = 'hushwords.nickname'
 const BROWSER_KEY = 'hushwords.browser'
@@ -100,7 +100,7 @@ async function enterRoom(event, credentials) {
 // Sent whenever the server gives us a seat.
 socket.on('session', ({ token, room, idleLimit: limit }) => {
   idleLimit = limit
-  const credentials = [requested, session].find(known => known?.room.toLowerCase() === room.toLowerCase())
+  const credentials = [requested, session].find(known => known && roomKey(known.room) === roomKey(room))
   saveSession({ ...credentials, room, token })
   requested = null
   history.replaceState(null, '', inviteLink())
@@ -112,7 +112,7 @@ socket.on('connect', async () => {
   failedAttempts = 0
   showConnectionLost(false)
   const invited = readFragment().room
-  if (!session || (!state && invited && invited !== session.room)) {
+  if (!session || (!state && invited && roomKey(invited) !== roomKey(session.room))) {
     saveSession(null)
     if (!state) showLobby()
     return
@@ -131,7 +131,8 @@ socket.on('connect', async () => {
   if (!reply.ok && !reply.noReply) {
     const wasPlaying = state !== null
     saveSession(null)
-    showLobby(wasPlaying ? 'That room has closed. You can create it again.' : '')
+    const closed = wasPlaying ? 'That room has closed. You can create it again.' : ''
+    showLobby(reply.field === 'room' ? closed : reply.msg)
   }
 })
 
@@ -269,7 +270,7 @@ fillInFromLink()
 window.addEventListener('hashchange', async () => {
   const { room, password } = readFragment()
   if (!state) return fillInFromLink()
-  if (!room || room.toLowerCase() === state.room.name.toLowerCase()) return
+  if (!room || roomKey(room) === roomKey(state.room.name)) return
   if (await showMessage(`Leave ${state.room.name} and join ${room}?`, { ok: 'Join', cancel: 'Stay here' })) {
     const { ok, msg } = await enterRoom('joinRoom', { nickname: session.nickname, room, password })
     if (!ok) toast(msg || "Can't reach the server. Open the invite link again in a moment.")
@@ -486,7 +487,7 @@ $('#timer-length').addEventListener('change', async e => {
 $('#kind').addEventListener('change', e => changeSetting('switchKind', { kind: e.target.value }))
 $('#consensus').addEventListener('change', e => changeSetting('switchConsensus', { consensus: e.target.value }))
 $('#difficulty').addEventListener('change', e => changeSetting('switchDifficulty', { difficulty: e.target.value }))
-$('#pack-list').addEventListener('change', e => changeSetting('changeCards', { pack: e.target.value }))
+$('#pack-list').addEventListener('change', e => changeSetting('changeCards', { pack: e.target.value, enabled: e.target.checked }))
 $('#colors').addEventListener('click', e => {
   const swatch = e.target.closest('.swatch')
   if (swatch) send('colorChange', { team: swatch.parentElement.dataset.team, name: swatch.value })

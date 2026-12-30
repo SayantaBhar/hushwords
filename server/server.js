@@ -31,6 +31,9 @@ const CONTENT_SECURITY_POLICY = [
   "frame-ancestors 'self'",
 ].join('; ')
 
+// Room names ignore case, and how letters such as the Bengali য় were typed.
+const roomKey = name => name.normalize('NFC').toLowerCase()
+
 // store is optional, see store.js. Without it, a restart ends every game.
 function createServer(settings, { log = console.log, store = null } = {}) {
   const cardPacks = loadCardPacks([...settings.cardPacks, ...settings.additionalCardPacks])
@@ -44,7 +47,7 @@ function createServer(settings, { log = console.log, store = null } = {}) {
     }
   }
 
-  const rooms = new Map()     // lower case room name -> Room
+  const rooms = new Map()     // roomKey(name) -> Room
   const sessions = new Map()  // player token -> { room, player, socket }, for everyone with a seat
                               // socket is null for players who haven't returned since a restart
 
@@ -98,7 +101,7 @@ function createServer(settings, { log = console.log, store = null } = {}) {
       }
     },
     closeRoom(name) {
-      const room = rooms.get(name.toLowerCase())
+      const room = rooms.get(roomKey(name))
       if (!room) return false
       room.players.map(player => sessions.get(player.token)).forEach(session => {
         if (session?.socket?.data.session !== session) return
@@ -165,7 +168,7 @@ function createServer(settings, { log = console.log, store = null } = {}) {
   }
 
   function closeRoom(room) {
-    rooms.delete(room.name.toLowerCase())
+    rooms.delete(roomKey(room.name))
     room.players.forEach(player => sessions.delete(player.token))
     unsaved.add(room)
     logStats(`CLOSED ${JSON.stringify(room.name)}`)
@@ -217,7 +220,7 @@ function createServer(settings, { log = console.log, store = null } = {}) {
     try {
       const room = Room.restore(saved, settings, cardPacks)
       if (!room) return
-      rooms.set(room.name.toLowerCase(), room)
+      rooms.set(roomKey(room.name), room)
       room.players.forEach(player => sessions.set(player.token, { room, player, socket: null }))
     } catch (e) {
       console.error('Skipping a saved room that cannot be restored:', e)
@@ -226,7 +229,7 @@ function createServer(settings, { log = console.log, store = null } = {}) {
 
   async function saveRooms() {
     for (const room of [...unsaved]) {
-      const key = room.name.toLowerCase()
+      const key = roomKey(room.name)
       unsaved.delete(room)
       try {
         if (rooms.has(key)) await keeper.saveRoom(key, rooms.get(key))
@@ -336,7 +339,7 @@ function createServer(settings, { log = console.log, store = null } = {}) {
     }
 
     function readCredentials(data) {
-      const text = (value, maxLength) => typeof value === 'string' ? value.trim().slice(0, maxLength) : ''
+      const text = (value, maxLength) => typeof value === 'string' ? value.normalize('NFC').trim().slice(0, maxLength) : ''
       return {
         nickname: text(data.nickname, MAX_NICKNAME_LENGTH),
         roomName: text(data.room, MAX_ROOM_LENGTH),
@@ -349,7 +352,7 @@ function createServer(settings, { log = console.log, store = null } = {}) {
       const { nickname, roomName, password, browserId } = readCredentials(data)
       if (!nickname) return { ok: false, field: 'nickname', msg: 'Enter a nickname.' }
       if (!roomName) return { ok: false, field: 'room', msg: 'Enter a room name.' }
-      const existing = rooms.get(roomName.toLowerCase())
+      const existing = rooms.get(roomKey(roomName))
       if (existing) {
         // Pressing the button twice.
         if (socket.data.session?.room === existing) return { ok: true }
@@ -363,7 +366,7 @@ function createServer(settings, { log = console.log, store = null } = {}) {
       if (socket.data.session) leaveRoom(socket.data.session, 'LEFT')
       const kind = ROOM_OPTIONS.kind.includes(data.kind) ? data.kind : settings.kind
       const room = new Room(roomName, password, settings, cardPacks, { kind })
-      rooms.set(roomName.toLowerCase(), room)
+      rooms.set(roomKey(roomName), room)
       const session = newSession(socket, room, room.addPlayer(nickname, browserId))
       logPlayer(session, 'CREATED')
       return takeSeat(socket, session)
@@ -373,11 +376,11 @@ function createServer(settings, { log = console.log, store = null } = {}) {
       const { nickname, roomName, password, browserId } = readCredentials(data)
       if (!nickname) return { ok: false, field: 'nickname', msg: 'Enter a nickname.' }
       if (!roomName) return { ok: false, field: 'room', msg: 'Enter a room name.' }
-      const room = rooms.get(roomName.toLowerCase())
+      const room = rooms.get(roomKey(roomName))
       if (!room) {
         return { ok: false, field: 'room', msg: 'There is no room with that name. Check the spelling, or create it.' }
       }
-      if (room.password !== password) return { ok: false, field: 'password', msg: 'Wrong password.' }
+      if (room.password.normalize('NFC') !== password) return { ok: false, field: 'password', msg: 'Wrong password.' }
       if (browserId && room.removed.includes(browserId)) return { ok: false, msg: 'The host removed you from this room.' }
       if (socket.data.session?.room === room) return { ok: true }    // pressing the button twice
 
@@ -450,7 +453,7 @@ function createServer(settings, { log = console.log, store = null } = {}) {
     onAction('switchConsensus', (room, player, { consensus }) => room.setConsensus(player, consensus))
     onAction('setTimer', (room, player, { seconds }) => room.setTimer(player, seconds))
     onAction('colorChange', (room, player, { team, name }) => room.setColor(player, team, name))
-    onAction('changeCards', (room, player, { pack }) => room.togglePack(player, pack))
+    onAction('changeCards', (room, player, { pack, enabled }) => room.togglePack(player, pack, enabled))
     onAction('customWords', (room, player, { text }) => room.setCustomWords(player, text), session => {
       const { room } = session
       room.players.filter(player => player.connected).forEach(player => {

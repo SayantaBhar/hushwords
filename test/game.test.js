@@ -121,8 +121,21 @@ test('clues are validated', () => {
   assert.match(game.declareClue('HINT', ''), /how many/)
   assert.match(game.declareClue('word3', '1'), /WORD3 is on the board/)
   assert.match(game.declareClue('my-word3', '1'), /WORD3 is on the board/)
+  for (const clue of ['WORD3!', '"word3"', 'word 3', 'my/word3', 'wo-rd3']) assert.match(game.declareClue(clue, '1'), /WORD3 is on/, clue)
   assert.equal(game.clue, null)
   game.board.find(tile => tile.word === 'WORD3').flipped = true
   assert.equal(game.declareClue('word3', '1'), undefined)
   assert.match(game.declareClue('ANOTHER', '1'), /already/)
+})
+
+test('a word on the board with a space or hyphen is recognized in a clue', () => {
+  for (const [onBoard, clue] of [['ICE CREAM', 'ice-cream'], ['ICE CREAM', 'my ice cream'], ['X-RAY', 'xray'], ['খবরের কাগজ', 'খবরের-কাগজ']]) {
+    const game = newGame()
+    game.board[0].word = onBoard
+    assert.match(game.declareClue(clue, '1'), /is on the board/, clue)
+  }
+  const game = newGame()
+  Object.assign(game.board[0], { word: 'ICE CREAM' })
+  Object.assign(game.board[1], { word: 'DON' })
+  assert.equal(game.declareClue("ice, don't scream", '1'), undefined, 'only parts of words')
 })

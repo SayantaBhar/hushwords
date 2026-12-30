@@ -401,6 +401,15 @@ test('a new game needs enough words, and keeps the current game otherwise', () =
   assert.equal(nextGame(guesser), true)
 })
 
+test('two people who turn on the same card pack at once both get it', () => {
+  const { room, guesser, guesser2 } = setUpRoom()
+  for (const player of [guesser, guesser2]) assert.equal(room.togglePack(player, 'Tiny', true), true)
+  assert.deepEqual(room.enabledPacks, ['Test', 'Tiny'])
+  for (const player of [guesser, guesser2]) assert.equal(room.togglePack(player, 'Tiny', false), true)
+  assert.deepEqual(room.enabledPacks, ['Test'])
+  assert.equal(room.togglePack(guesser, 'Tiny', 'yes'), false)
+})
+
 test('unknown card packs are ignored', () => {
   const { room, guesser } = setUpRoom()
   assert.equal(room.togglePack(guesser, 'constructor'), false)

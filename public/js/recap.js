@@ -9,10 +9,13 @@ export function turnsOf(log) {
   log.forEach(entry => {
     // One of two players can have several turns in a row.
     const last = turns.at(-1)
-    if (last?.team !== entry.team || last.end || (entry.event === 'clue' && last.clue)) turns.push({ team: entry.team, clue: null, flips: [], end: null })
+    if (last?.team !== entry.team || last.end || last.missed || (entry.event === 'clue' && last.clue)) turns.push({ team: entry.team, clue: null, flips: [], missed: false, end: null })
     const turn = turns.at(-1)
     if (entry.event === 'clue') turn.clue = entry
-    if (entry.event === 'flip') turn.flips.push(entry)
+    if (entry.event === 'flip') {
+      turn.flips.push(entry)
+      turn.missed = entry.type !== entry.team && entry.type !== 'gold'
+    }
     if (entry.event === 'endTurn') turn.end = entry.reason
   })
   return turns

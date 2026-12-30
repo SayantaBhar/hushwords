@@ -61,6 +61,14 @@ test('players create, join and leave a room', async () => {
   assert.equal(await status(), '{"players":0,"rooms":0}', 'redeploy.sh relies on this exact text')
 })
 
+test('a room name and password work however their letters were typed', async () => {
+  const [ann, bob] = [await connect(), await connect()]
+  const [oneLetter, twoLetters] = ['\u09b8\u09ae\u09df', '\u09b8\u09ae\u09af\u09bc']
+  await ann.send_('createRoom', credentials('Ann', { room: oneLetter, password: oneLetter }))
+  assert.equal((await bob.send_('createRoom', credentials('Bob', { room: twoLetters }))).field, 'room')
+  assert.equal((await bob.send_('joinRoom', credentials('Bob', { room: twoLetters, password: twoLetters }))).ok, true)
+})
+
 test('bad credentials are refused, naming the field to fix', async () => {
   const [ann, bob] = [await connect(), await connect()]
   assert.equal((await ann.send_('joinRoom', credentials('Ann'))).field, 'room')

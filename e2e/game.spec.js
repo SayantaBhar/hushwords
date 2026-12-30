@@ -1069,3 +1069,42 @@ for (const [width, height] of [[320, 568], [375, 667], [844, 390], [1366, 650]])
     expect(word.y + word.height * .15).toBeGreaterThanOrEqual(label.y + label.height)
   })
 }
+
+test('someone removed while they were offline is told so', async ({ browser }) => {
+  const { spymaster, otherSpymaster, guesser } = await setUpGame({ browser })
+  const host = await spymaster.locator('#teams').getByText('Ann (you)').count() ? spymaster : otherSpymaster
+  await guesser.context().setOffline(true)
+  await guesser.evaluate(() => window.webSockets.forEach(webSocket => webSocket.close()))
+  await expect(host.locator('#teams')).toContainText('reconnecting…')
+  await host.getByRole('button', { name: 'Manage Cleo' }).click()
+  await host.getByRole('button', { name: 'Remove from the room' }).click()
+  await host.getByRole('button', { name: 'Remove', exact: true }).click()
+  await expect(host.locator('#teams li')).toHaveCount(2)
+  await guesser.context().setOffline(false)
+  await expect(guesser.locator('#join-error')).toHaveText('The host removed you from this room.', { timeout: 15_000 })
+})
+
+test('a Bengali room name works however it was typed, and can be shared', async ({ browser }) => {
+  const open = async url => {
+    const page = await (await browser.newContext()).newPage()
+    await page.goto(url)
+    return page
+  }
+  const id = Math.random().toString(36).slice(2, 8)
+  const ann = await open('/')
+  await ann.getByLabel('Room name').fill(`\u09b8\u09ae\u09df ${id}`)
+  await ann.getByLabel(/Password/).fill('secret')
+  await join(ann, 'Ann', 'Create room')
+  expect(ann.url()).toContain('password=secret')
+  await ann.reload()
+  await expect(ann.locator('#teams')).toContainText('Ann (you)')
+
+  const bob = await open('/')
+  await bob.getByLabel('Room name').fill(`\u09b8\u09ae\u09af\u09bc ${id}`)
+  await bob.getByLabel(/Password/).fill('secret')
+  await join(bob, 'Bob', 'Join room')
+  await bob.getByRole('button', { name: 'Settings' }).click()
+  await bob.getByLabel('Bengali').check()
+  await ann.getByRole('button', { name: 'Settings' }).click()
+  await expect(ann.getByLabel('Bengali')).toBeChecked()
+})

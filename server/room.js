@@ -471,13 +471,13 @@ class Room {
     return [...this.cardPacks.keys(), ...(this.settings.allowCustomCardPack ? [CUSTOM_PACK] : [])]
   }
 
-  togglePack(player, pack) {
+  // Without enabled, it changes to the opposite.
+  togglePack(player, pack, enabled = !this.enabledPacks.includes(pack)) {
     const refusal = this.refuseChange(player)
     if (refusal) return refusal
-    if (!this.availablePacks.includes(pack)) return false
-    this.enabledPacks = this.enabledPacks.includes(pack)
-      ? this.enabledPacks.filter(name => name !== pack)
-      : [...this.enabledPacks, pack]
+    if (!this.availablePacks.includes(pack) || typeof enabled !== 'boolean') return false
+    const others = this.enabledPacks.filter(name => name !== pack)
+    this.enabledPacks = enabled ? [...others, pack] : others
     this.packsChanged()
     return true
   }
