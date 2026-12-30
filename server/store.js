@@ -9,7 +9,7 @@ function createRedisStore(url) {
   const client = createClient({
     url,
     disableOfflineQueue: true,    // fail right away while there is no connection
-    commandOptions: { timeout: COMMAND_TIMEOUT },
+    commandOptions: { timeout: COMMAND_TIMEOUT, rejectInFlight: true },    // also if it doesn't answer
   })
   let working = null
   client.on('ready', () => {

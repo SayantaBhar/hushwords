@@ -1,5 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
+const net = require('node:net')
 const { createRedisStore } = require('../server/store.js')
 const { createKeeper } = require('../server/keeper.js')
 
@@ -37,4 +38,29 @@ test('hosting is handed over through a real server', { skip: !url }, async t => 
   await old.release()
   assert.deepEqual((await taking).find(({ name }) => name === 'Den'), { name: 'Den' })
   assert.equal(await next.check(), 'host')
+})
+
+test('a store that stops answering is reported, instead of waited for', async t => {
+  t.mock.method(console, 'log', () => {})
+  t.mock.method(console, 'error', () => {})
+  let answering = true
+  const sockets = new Set()
+  const server = net.createServer(socket => {
+    sockets.add(socket)
+    socket.on('error', () => {})
+    socket.on('data', data => {
+      const commands = data.toString().match(/^\*\d+\r$/gm) || []
+      if (answering) socket.write('+OK\r\n'.repeat(commands.length))
+    })
+  })
+  await new Promise(resolve => server.listen(0, resolve))
+  const store = createRedisStore(`redis://localhost:${server.address().port}`)
+  t.after(() => { store.close(); sockets.forEach(socket => socket.destroy()); server.close() })
+  await store.connect()
+  assert.equal(await store.get('a'), 'OK')
+  answering = false
+  await assert.rejects(Promise.race([
+    store.get('a'),
+    new Promise(resolve => setTimeout(resolve, 6000)),
+  ]))
 })
