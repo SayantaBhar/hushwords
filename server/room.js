@@ -53,6 +53,7 @@ class Room {
     this.consensus = settings.consensus
     this.timerSeconds = 60
     this.turnEndsAt = null
+    this.timeHeld = null     // what was left of the turn when the clock had to wait
     this.score = { red: 0, blue: 0 }
     this.pairScore = { won: 0, lost: 0 }
     this.palette = { red: settings.redPalette[0], blue: settings.bluePalette[0] }
@@ -706,16 +707,30 @@ class Room {
   }
 
   // The clock waits until the team whose turn it is has a spymaster or a clue.
+  // Two players always need each other.
+  get clockWaits() {
+    return !this.isStaffed && (this.isPair || !this.game.clue)
+  }
+
   resetTimer() {
     this.timedTurn = this.game.turnNumber
-    const running = this.mode === 'timed' && !this.inLobby && !this.game.over && (this.game.clue || this.isStaffed)
+    this.timeHeld = null
+    const running = this.mode === 'timed' && !this.inLobby && !this.game.over && !this.clockWaits
     this.turnEndsAt = running ? this.now() + this.timerSeconds * 1000 : null
   }
 
-  // Call after anything that can change who is spymaster.
+  // Call after anything that can change who is spymaster. The clock goes on
+  // where it stopped, or leaving and coming back would give a team more time.
   updateTimer() {
-    const waiting = !this.game.clue && !this.isStaffed
-    if (this.turnEndsAt === null || waiting) this.resetTimer()
+    if (this.clockWaits) {
+      if (this.turnEndsAt !== null) this.timeHeld = this.turnEndsAt - this.now()
+      this.turnEndsAt = null
+    } else if (this.timeHeld !== null) {
+      this.turnEndsAt = this.now() + this.timeHeld
+      this.timeHeld = null
+    } else if (this.turnEndsAt === null) {
+      this.resetTimer()
+    }
   }
 
   // Returns true if time ran out.
@@ -856,12 +871,12 @@ class Room {
 
   // For JSON.stringify. Contains every secret, so it must never reach a client.
   toJSON() {
-    const { name, password, players, nextPlayerId, kind, difficulty, mode, consensus, timerSeconds, timedTurn, score,
+    const { name, password, players, nextPlayerId, kind, difficulty, mode, consensus, timerSeconds, timedTurn, timeHeld, score,
       pairScore, enabledPacks, customWords, usedWords, nextGameId, game, palette, inLobby, hostId, teamsLocked, hostOnly,
       removed } = this
     return {
       format: SAVE_FORMAT,
-      name, password, players, nextPlayerId, kind, difficulty, mode, consensus, timerSeconds, timedTurn, score,
+      name, password, players, nextPlayerId, kind, difficulty, mode, consensus, timerSeconds, timedTurn, timeHeld, score,
       pairScore, enabledPacks, customWords, nextGameId, game, inLobby, hostId, teamsLocked, hostOnly, removed,
       usedWords: [...usedWords],
       colors: { red: palette.red.name, blue: palette.blue.name },

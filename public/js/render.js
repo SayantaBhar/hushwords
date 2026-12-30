@@ -74,7 +74,7 @@ export function render(state, previous) {
     renderTurn(state, previous)
     renderBoard(state, previous)
     renderActions(state, previous)
-    renderRecap(state)
+    renderRecap(state, previous)
   }
   renderTip(state)
   renderTeams(state)
@@ -338,7 +338,8 @@ function renderActions(state, previous) {
       risky.length > 0 && `Careful, it might also suggest ${words(risky)}.`,
     ].filter(Boolean).join(' ') || (isPair(state) ? 'Only you can see your selection.' : 'Tap the cards your clue is about. Only you can see your selection.')
 
-    if (String(previous?.game.clueWords) !== String(game.clueWords)) {
+    // Not if they chose a number while the server was still answering their last tap.
+    if (String(previous?.game.clueWords) !== String(game.clueWords) && !$('#clue-count').dataset.chosen) {
       $('#clue-count').value = mine.length === 0 ? '' : String(mine.length)
     }
   }
@@ -353,11 +354,10 @@ function renderActions(state, previous) {
   $('#new-game').classList.toggle('primary', game.over)
 }
 
-function renderRecap(state) {
+function renderRecap(state, previous) {
   const { game } = state
   $('#recap').hidden = !game.over
-  if (!game.over || $('#recap').dataset.game === String(game.id)) return
-  $('#recap').dataset.game = game.id
+  if (!game.over || (previous?.game.over && previous.game.id === game.id)) return
   if (isPair(state)) return renderPairRecap(state)
   const loser = game.winner === 'red' ? 'blue' : 'red'
   const turns = turnsOf(game.log)

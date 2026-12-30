@@ -283,6 +283,21 @@ test('the clock costs a turn, but waits for both players', () => {
   assert.deepEqual([room.game.turnsLeft, giver() === before], [8, false])
 })
 
+test('the clock also waits for a partner who leaves after the clue, and then goes on', () => {
+  const { room, clock, ann, giver, guesser } = setUpPair()
+  room.setMode(ann, 'timed')
+  room.declareClue(giver(), 'HINT', '1')
+  clock.time += 20_000
+  const gone = guesser()
+  room.leave(gone)
+  assert.equal(room.turnEndsAt, null)
+  clock.time += 600_000
+  assert.equal(room.tick(), false)
+  assert.equal(room.game.turnsLeft, 9)
+  room.comeBack(gone)
+  assert.equal(room.turnEndsAt, clock.time + 40_000)
+})
+
 test('a saved game for two continues, and older saved rooms have the kind they had', () => {
   const { room, clock, ann, bob, giver, guesser, flip } = setUpPair()
   room.declareClue(giver(), 'HINT', '2')

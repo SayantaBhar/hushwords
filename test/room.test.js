@@ -447,6 +447,28 @@ test('the timer ends the turn, then waits for a team without a spymaster', () =>
   assert.equal(timeLeft(), null, 'it stops when the spymaster goes before giving a clue')
 })
 
+test('a spymaster who leaves and comes back does not get more time', () => {
+  const { room, clock, active, spymaster, guesser } = setUpRoom()
+  const timeLeft = () => room.viewFor(guesser).timeLeft
+  room.setMode(guesser, 'timed')
+  clock.time += 45_000
+  room.joinTeam(spymaster, 'observers')
+  assert.equal(timeLeft(), null)
+  clock.time += 30_000
+  const restored = Room.restore(JSON.parse(JSON.stringify(room)), room.settings, cardPacks, { now: () => clock.time })
+  room.joinTeam(spymaster, active)
+  assert.equal(spymaster.role, 'spymaster')
+  assert.equal(timeLeft(), 15_000)
+  clock.time += 15_000
+  assert.equal(room.tick(), true)
+  assert.equal(timeLeft(), 60_000, 'the next turn is a full one')
+
+  const again = restored.players.find(player => player.id === spymaster.id)
+  restored.comeBack(again)
+  restored.joinTeam(again, active)
+  assert.equal(restored.viewFor(again).timeLeft, 15_000, 'also after a restart')
+})
+
 test('the timer keeps running through correct guesses, and once a clue is given', () => {
   const { room, clock, active, find, click, giveClue, guesser, spymaster } = setUpRoom({ consensus: 'single' })
   room.setMode(guesser, 'timed')

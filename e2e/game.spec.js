@@ -991,3 +991,81 @@ test('tips can be turned off for good', async ({ browser }) => {
   await guesser.getByRole('button', { name: 'Done' }).click()
   await expect(guesser.locator('#tip')).toBeVisible()
 })
+
+test('the recap is about the last game, also after changing rooms', async ({ browser }) => {
+  test.slow()
+  const one = await setUpGame({ browser })
+  await giveClue(one.spymaster)
+  await flip(one.guesser, (await one.find('death'))[0])
+  await expect(one.guesser.locator('#recap-turn')).toContainText('walked into the assassin')
+
+  const two = await setUpGame({ browser })
+  await one.guesser.getByRole('button', { name: 'Leave' }).click()
+  await one.guesser.getByLabel('Room name').fill(await two.guesser.locator('#room-name').textContent())
+  await one.guesser.getByLabel(/Password/).fill('a&b=c d')
+  await join(one.guesser, 'Dan', 'Join room')
+  const [death] = await two.find('death')
+  const word = await two.guesser.locator('.word').nth(death).textContent()
+  await one.guesser.getByRole('button', { name: 'Just watch' }).click()
+  await giveClue(two.spymaster)
+  await flip(two.guesser, death)
+  await expect(one.guesser.locator('#recap-turn')).toContainText(`the assassin at ${word}.`)
+})
+
+test('a number the spymaster chose is kept, even if the server is slow', async ({ browser }) => {
+  const { spymaster, active, find } = await setUpGame({ browser })
+  const [one, two] = await find(active)
+  const number = spymaster.getByLabel('Number')
+  // Hold back what the server says, as on a slow connection.
+  await spymaster.evaluate(() => {
+    const [socket] = window.webSockets.slice(-1)
+    const { onmessage } = socket
+    socket.onmessage = e => setTimeout(() => onmessage.call(socket, e), 1000)
+  })
+  await spymaster.locator('.tile').nth(one).click()
+  await number.selectOption('3')
+  await expect(spymaster.locator('.tile').nth(one)).toHaveClass(/linked/)
+  await expect(number).toHaveValue('3')
+  await spymaster.locator('.tile').nth(two).click()
+  await expect(number).toHaveValue('2')
+})
+
+for (const [width, height] of [[320, 568], [375, 667], [844, 390], [1366, 650]]) {
+  test(`everything important can be seen at ${width}x${height}`, async ({ browser }) => {
+    test.slow()
+    const contextOptions = { viewport: { width, height }, reducedMotion: 'reduce' }
+    const page = await (await browser.newContext({ ...contextOptions, storageState: undefined })).newPage()
+    await page.goto('/')
+    for (const kind of ['Two teams', 'Two players']) {
+      await page.getByRole('button', { name: kind }).click()
+      for (let i = 0; i < 7; i++) {
+        await expect(page.locator('#story-text')).toBeInViewport({ ratio: 1 })
+        await expect(page.locator('#story-next')).toBeInViewport({ ratio: 1 })
+        const [text, controls] = [await page.locator('#story-text').boundingBox(), await page.locator('#story-controls').boundingBox()]
+        expect(text.y + text.height).toBeLessThanOrEqual(controls.y + 1)
+        await page.locator('#story-next').click()
+      }
+    }
+    await page.getByRole('button', { name: 'Skip' }).click()
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expect(page.locator('#lobby h1')).toBeInViewport({ ratio: 1 })
+    expect(await page.evaluate(() => {
+      const [card, red, blue] = ['.lobby-card', '.half[data-team="red"]', '.half[data-team="blue"]']
+        .map(name => document.querySelector(`#lobby ${name}`).getBoundingClientRect())
+      return card.top >= 0 && card.bottom <= red.bottom && red.left === 0 && red.right === blue.left && blue.right === window.innerWidth
+    })).toBe(true)
+
+    const { spymaster, guesser, active, find } = await setUpGame({ browser }, { contextOptions })
+    const [own] = await find(active)
+    await spymaster.locator('.tile').nth(own).click()
+    await giveClue(spymaster)
+    await expect(guesser.locator('#turn-headline')).toHaveText('ZZYZX 2')
+    await guesser.locator('#new-clue').click()
+    await guesser.locator('.tile').nth(own).click()
+    const tile = spymaster.locator('.tile').nth(own)
+    await expect(tile.locator('.mark')).toHaveCount(1)
+    const [label, word] = [await tile.locator('.links').boundingBox(), await tile.locator('.word').boundingBox()]
+    // Capitals leave some of the line above them empty.
+    expect(word.y + word.height * .15).toBeGreaterThanOrEqual(label.y + label.height)
+  })
+}

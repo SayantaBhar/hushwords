@@ -417,8 +417,13 @@ const currentTurn = () => ({ gameId: state.game.id, turnNumber: state.game.turnN
 
 buildBoard(index => {
   const { game } = state
-  if (!game.over && !game.board[index].flipped) send('clickTile', { index, ...currentTurn() })
+  if (game.over || game.board[index].flipped) return
+  delete $('#clue-count').dataset.chosen
+  send('clickTile', { index, ...currentTurn() })
 })
+
+$('#clue-count').addEventListener('change', e => { e.target.dataset.chosen = true })
+$('#clue-form').addEventListener('reset', () => { delete $('#clue-count').dataset.chosen })
 
 $('#clue-form').addEventListener('submit', async e => {
   e.preventDefault()
